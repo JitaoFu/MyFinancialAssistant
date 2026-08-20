@@ -1,0 +1,2 @@
+# MyFinancialAssistant
+用大白话来说这是一个帮助你分析金融市场主要是证券市场的助手
