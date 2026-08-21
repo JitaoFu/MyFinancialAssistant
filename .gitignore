@@ -1,0 +1,30 @@
+@"
+# Python 虚拟环境
+.venv/
+venv/
+env/
+
+# 环境变量（API Key 等）
+.env
+
+# IDE 配置（如果你用 IDEA）
+.idea/
+*.iml
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 打包产物
+*.egg-info/
+dist/
+build/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# pytest 缓存
+.pytest_cache/
+"@ | Set-Content .gitignore -Encoding UTF8
