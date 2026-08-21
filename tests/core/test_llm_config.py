@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from my_financial_assistant.core.llm import LLMClient, LLMBaseConfig
+from my_financial_assistant.core.llm import LLMCore, LLMBaseConfig
 
 
 def _set_full_env(monkeypatch):
@@ -20,12 +20,12 @@ def _set_full_env(monkeypatch):
 class TestParseApiAndUrl:
     def _bare_client(self):
         """绕过 __init__（会真连 OpenAI），拿到能调方法的空壳实例"""
-        return LLMClient.__new__(LLMClient)
+        return LLMCore.__new__(LLMCore)
 
     def test_valid_config_returns_llmbaseconfig(self, monkeypatch):
         _set_full_env(monkeypatch)
 
-        cfg = self._bare_client().parse_api_and_url()
+        cfg = self._bare_client()._parse_api_and_url()
 
         assert isinstance(cfg, LLMBaseConfig)
         assert cfg.api_key == "sk-test-key"
@@ -37,14 +37,14 @@ class TestParseApiAndUrl:
         monkeypatch.setenv("LLM_MODEL_ID", "deepseek-chat")
 
         with pytest.raises(ValueError, match="LLM_API_KEY"):
-            self._bare_client().parse_api_and_url()
+            self._bare_client()._parse_api_and_url()
 
     def test_missing_base_url_raises(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "sk-key")
         monkeypatch.setenv("LLM_MODEL_ID", "deepseek-chat")
 
         with pytest.raises(ValueError, match="LLM_BASE_URL"):
-            self._bare_client().parse_api_and_url()
+            self._bare_client()._parse_api_and_url()
 
     def test_missing_model_id_raises(self, monkeypatch):
         """新增：model_id 也是必填，漏了要报"""
@@ -52,12 +52,12 @@ class TestParseApiAndUrl:
         monkeypatch.setenv("LLM_BASE_URL", "https://api.example.com")
 
         with pytest.raises(ValueError, match="LLM_MODEL_ID"):
-            self._bare_client().parse_api_and_url()
+            self._bare_client()._parse_api_and_url()
 
     def test_all_missing_lists_all_three(self):
         """在环境变量完全未设置的情况下"""
         with pytest.raises(ValueError) as exc_info:
-            self._bare_client().parse_api_and_url()
+            self._bare_client()._parse_api_and_url()
         msg = str(exc_info.value)
         assert "LLM_API_KEY" in msg
         assert "LLM_BASE_URL" in msg
@@ -70,7 +70,7 @@ class TestParseApiAndUrl:
         monkeypatch.setenv("LLM_MODEL_ID", "deepseek-chat")
 
         with pytest.raises(ValueError, match="LLM_API_KEY"):
-            self._bare_client().parse_api_and_url()
+            self._bare_client()._parse_api_and_url()
 
 
 
@@ -87,7 +87,7 @@ class TestLLMClientInit:
         """
         _set_full_env(monkeypatch)
 
-        client = LLMClient()
+        client = LLMCore()
 
         mock_openai_cls.assert_called_once_with(
             api_key="sk-test-key",
@@ -99,7 +99,7 @@ class TestLLMClientInit:
     def test_init_without_env_raises_value_error(self):
         """必须是 ValueError（友好提示），不是 AttributeError"""
         with pytest.raises(ValueError):
-            LLMClient()
+            LLMCore()
 
 
 # ============================================================
@@ -110,7 +110,7 @@ class TestChat:
     def client(self, monkeypatch):
         _set_full_env(monkeypatch)
         with patch("my_financial_assistant.core.llm.OpenAI"):
-            return LLMClient()
+            return LLMCore()
 
 
     def test_chat_returns_message_on_success(self, client):
@@ -119,44 +119,7 @@ class TestChat:
             choices=[MagicMock(message=fake_message)]
         )
 
-        result = client.chat([{"role": "user", "content": "hi"}])
-
+        result = client.chat_all_in_once([{"role": "user", "content": "hi"}])
         assert result.content == "你好"
-        assert client.client.chat.completions.create.call_count == 1
 
 
-    @patch("my_financial_assistant.core.llm.time.sleep")
-    def test_chat_retries_then_succeeds(self, mock_sleep, client):
-        fake_message = MagicMock(content="ok")
-        client.client.chat.completions.create.side_effect = [
-            RuntimeError("网络抖动"),
-            MagicMock(choices=[MagicMock(message=fake_message)]),
-        ]
-
-        result = client.chat([{"role": "user", "content": "hi"}])
-
-        assert result.content == "ok"
-        assert client.client.chat.completions.create.call_count == 2
-        mock_sleep.assert_called_once_with(1)  # 2 ** 0
-
-    @patch("my_financial_assistant.core.llm.time.sleep")
-    def test_chat_raises_after_3_failures(self, mock_sleep, client):
-        client.client.chat.completions.create.side_effect = RuntimeError("彻底挂了")
-
-        with pytest.raises(RuntimeError, match="彻底挂了"):
-            client.chat([{"role": "user", "content": "hi"}])
-
-        assert client.client.chat.completions.create.call_count == 3
-        # 指数退避：sleep(1), sleep(2)，第三次失败直接 raise 不再 sleep
-        assert mock_sleep.call_count == 2
-
-    def test_chat_passes_tools(self, client):
-        client.client.chat.completions.create.return_value = MagicMock(
-            choices=[MagicMock(message=MagicMock())]
-        )
-        tools = [{"type": "function", "function": {"name": "get_price"}}]
-
-        client.chat([{"role": "user", "content": "查价格"}], tools=tools)
-
-        call_kwargs = client.client.chat.completions.create.call_args.kwargs
-        assert call_kwargs["tools"] == tools

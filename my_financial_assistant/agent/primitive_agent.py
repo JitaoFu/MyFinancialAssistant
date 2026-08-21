@@ -1,0 +1,51 @@
+"""Agent基类"""
+
+from abc import ABC, abstractmethod
+from typing import Optional
+from dataclasses import dataclass, fields, asdict
+from .CharacterBuilder import Character
+#from .message import Message
+
+
+class PrimitiveAgent(ABC):
+    def __init__(
+            self,
+            *,
+            name: str,
+            llm: "LLMCore",
+            system_prompt: str | None = None,
+            character: Character | None = None,   # ← 直接接收 Character 实例
+    ):
+        self.name = name
+        self.llm = llm
+        self.system_prompt = system_prompt
+        self.character = character or CharacterBuilder.default()
+        self._history: list[str] = []
+
+
+    @abstractmethod
+    def run(self, input_text: str, **kwargs) -> str:
+        """运行Agent"""
+        pass
+
+    def get_llm_params(self) -> dict:
+        """返回过滤掉None值后的LLM参数字典，供子类直接解包传给LLM"""
+        return {k: v for k, v in asdict(self.character).items() if v is not None}
+
+    def add_message(self, message: str):
+        """添加消息到历史记录"""
+        self._history.append(message)
+
+    def clear_history(self):
+        """清空历史记录"""
+        self._history.clear()
+
+    def get_history(self) -> list[str]:
+        """获取历史记录"""
+        return self._history.copy()
+
+    def __str__(self) -> str:
+        return f"Agent(name={self.name}, provider={self.llm.provider})"
+
+    def __repr__(self) -> str:
+        return self.__str__()

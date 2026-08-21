@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from openai import OpenAI
 from dotenv import load_dotenv
 
+from typing import Iterator
 # 加载环境变量,一次性操作所以放在这里
 # 开发环境加载环境变量
 load_dotenv()
@@ -19,13 +20,14 @@ class LLMBaseConfig:
     model_id: str
 
 
-class LLMClient:
+
+class LLMCore:
     """大模型调用层：只管'跟模型说话'，不管业务逻辑"""
 
     def __init__(self):
 
 
-        self.config = self.parse_api_and_url()
+        self.config = self._parse_api_and_url()
 
         self.client = OpenAI(
             api_key=self.config.api_key,
@@ -33,29 +35,66 @@ class LLMClient:
         )
         # model_id 存在 config 里，chat 时再用
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None):
+    def chat_all_in_once(self, messages: list[dict[str, str]], **chat_config) -> str:
         """
         统一调用入口。
         messages: [{"role": "user", "content": "..."}]
         tools:    OpenAI function calling 格式的工具列表（可选）
         返回:     message 对象，上层取 .content 或 .tool_calls
         """
-        for attempt in range(3):
-            try:
-                resp = self.client.chat.completions.create(
-                    model=self.config.model_id,
-                    messages=messages,
-                    tools=tools,
-                    temperature=0,  # 金融分析要确定性，别让它自由发挥
-                )
-                return resp.choices[0].message
-            except Exception as e:
-                print(f"LLM 调用失败 (第{attempt + 1}次): {e}")
-                if attempt == 2:
-                    raise
-                time.sleep(2 ** attempt)  # 指数退避：1s, 2s, 4s
 
-    def parse_api_and_url(self) -> LLMBaseConfig:
+        try:
+            resp = self.client.chat.completions.create(
+                model=self.config.model_id,
+                messages=messages,
+                **{k: v for k, v in chat_config.items()}
+            )
+            return resp.choices[0].message
+        except Exception as e:
+            print(f"LLM 调用失败: {e}")
+
+
+
+    def think(self, messages: list[dict[str, str]], **chat_config) -> Iterator[str]:
+        """
+        调用大语言模型进行思考，并返回流式响应。
+        这是主要的调用方法，默认使用流式响应以获得更好的用户体验。
+
+        Args:
+            messages: 消息列表
+            temperature: 温度参数，如果未提供则使用初始化时的值
+
+        Yields:
+            str: 流式响应的文本片段
+        """
+        print(f"🧠 正在调用 {self.config.model_id} 模型...")
+
+        try:
+            response = self.client.chat.completions.create(
+                model=self.config.model_id,
+                messages=messages,
+                stream=True,
+                **{k: v for k, v in chat_config.items()}
+            )
+
+            # 处理流式响应
+            print("✅ 大语言模型响应成功:")
+            for chunk in response:
+                content = chunk.choices[0].delta.content or ""
+                if content:
+                    print(content, end="", flush=True)
+                    yield content
+            print()  # 在流式输出结束后换行
+
+
+        except Exception as e:
+            print(f"LLM 调用失败 (第{attempt + 1}次): {e}")
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)  # 指数退避：1s, 2s, 4s
+
+
+    def _parse_api_and_url(self) -> LLMBaseConfig:
         required = {
             "LLM_API_KEY": "API密钥",
             "LLM_BASE_URL": "API地址",
