@@ -42,6 +42,7 @@ class LLMCore:
         tools:    OpenAI function calling 格式的工具列表（可选）
         返回:     message 对象，上层取 .content 或 .tool_calls
         """
+        print(f"🧠 正在调用 {self.config.model_id} 模型...")
 
         try:
             resp = self.client.chat.completions.create(
@@ -55,43 +56,82 @@ class LLMCore:
 
 
 
-    def think(self, messages: list[dict[str, str]], **chat_config) -> Iterator[str]:
+    def think(self, messages: list[dict], *, tools: list[dict] | None = None, **chat_config):
         """
-        调用大语言模型进行思考，并返回流式响应。
-        这是主要的调用方法，默认使用流式响应以获得更好的用户体验。
-
-        Args:
-            messages: 消息列表
-            temperature: 温度参数，如果未提供则使用初始化时的值
+        通用流式LLM调用。无论是否使用工具，接口完全一致。
 
         Yields:
-            str: 流式响应的文本片段
+            {"type": "content", "data": str}          → 文本增量
+            {"type": "finish", "content": str|None,    → 流结束
+             "tool_calls": list|None,                  ← 无工具时为 None
+             "finish_reason": str}
         """
         print(f"🧠 正在调用 {self.config.model_id} 模型...")
 
+        # ✅ 只在 tools 非空时才传入，避免 API 报错
+        kwargs = dict(
+            model=self.config.model_id,
+            messages=messages,
+            stream=True,
+            **chat_config,
+        )
+        if tools:
+            kwargs["tools"] = tools
+
         try:
-            response = self.client.chat.completions.create(
-                model=self.config.model_id,
-                messages=messages,
-                stream=True,
-                **{k: v for k, v in chat_config.items()}
-            )
-
-            # 处理流式响应
-            print("✅ 大语言模型响应成功:")
-            for chunk in response:
-                content = chunk.choices[0].delta.content or ""
-                if content:
-                    print(content, end="", flush=True)
-                    yield content
-            print()  # 在流式输出结束后换行
-
-
+            response = self.client.chat.completions.create(**kwargs)
         except Exception as e:
-            print(f"LLM 调用失败 (第{attempt + 1}次): {e}")
-            if attempt == 2:
-                raise
-            time.sleep(2 ** attempt)  # 指数退避：1s, 2s, 4s
+            # ✅ 异常不再吞掉，yield 出去让调用方决定怎么处理
+            yield {"type": "error", "message": str(e)}
+            return
+
+        content_parts: list[str] = []
+        tool_calls_map: dict[int, dict] = {}
+        finish_reason = "stop"
+
+        for chunk in response:
+            if not chunk.choices:
+                continue
+
+            delta = chunk.choices[0].delta
+
+            # ── 文本增量 ──
+            if delta.content:
+                content_parts.append(delta.content)
+                yield {"type": "content", "data": delta.content}
+
+            # ── tool_calls 增量拼接（有则拼，无则跳过）──
+            if delta.tool_calls:
+                for tc_delta in delta.tool_calls:
+                    idx = tc_delta.index
+                    if idx not in tool_calls_map:
+                        tool_calls_map[idx] = {"id": "", "name": "", "arguments": ""}
+                    entry = tool_calls_map[idx]
+                    if tc_delta.id:
+                        entry["id"] = tc_delta.id
+                    if tc_delta.function:
+                        if tc_delta.function.name:
+                            entry["name"] += tc_delta.function.name
+                        if tc_delta.function.arguments:
+                            entry["arguments"] += tc_delta.function.arguments
+
+            if chunk.choices[0].finish_reason:
+                finish_reason = chunk.choices[0].finish_reason
+
+        # ── 统一结束事件 ──
+        yield {
+            "type": "finish",
+            "content": "".join(content_parts) or None,
+            "tool_calls": [
+                {
+                    "id": v["id"],
+                    "type": "function",
+                    "function": {"name": v["name"], "arguments": v["arguments"]},
+                }
+                for _, v in sorted(tool_calls_map.items())
+            ] if tool_calls_map else None,   # ✅ 无工具调用时就是 None
+            "finish_reason": finish_reason,
+        }
 
 
     def _parse_api_and_url(self) -> LLMBaseConfig:

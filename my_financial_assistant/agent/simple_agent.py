@@ -20,7 +20,6 @@ class SimpleAgent(PrimitiveAgent):
         super().__init__(
             name=name,
             llm=llm,
-            system_prompt=system_prompt,   # ← 如果 PrimitiveAgent 不接受此参数则删掉
             character=character,
         )
         self.prompt_template = DEFAULT_REACT_PROMPT
@@ -34,5 +33,5 @@ class SimpleAgent(PrimitiveAgent):
 
         # 2. 调用LLM
         messages = [{"role": "user", "content": prompt}]
-        for chunk in self.llm.think(messages, **self.character.to_api_params()):
-            pass  # ← 每个 chunk 立即刷新
+        print(self.llm.chat_all_in_once(messages, **self.character.to_api_params()).content)
+

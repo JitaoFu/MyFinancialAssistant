@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 from dataclasses import dataclass, fields, asdict
-from .CharacterBuilder import Character
+from .CharacterBuilder import Character, CharacterBuilder
 #from .message import Message
 
 
@@ -20,7 +20,7 @@ class PrimitiveAgent(ABC):
         self.llm = llm
         self.system_prompt = system_prompt
         self.character = character or CharacterBuilder.default()
-        self._history: list[str] = []
+        self._history: list[dict[str, ]] = []
 
 
     @abstractmethod
