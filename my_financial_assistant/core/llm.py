@@ -66,7 +66,6 @@ class LLMCore:
              "tool_calls": list|None,                  ← 无工具时为 None
              "finish_reason": str}
         """
-        print(f"🧠 正在调用 {self.config.model_id} 模型...")
 
         # ✅ 只在 tools 非空时才传入，避免 API 报错
         kwargs = dict(

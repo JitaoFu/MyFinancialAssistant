@@ -1,5 +1,6 @@
 from my_financial_assistant.core.llm import LLMCore
 from .CharacterBuilder import Character
+from .memory.token_budget_memory import TokenBudgetMemoryManager
 from .primitive_agent import PrimitiveAgent
 from my_financial_assistant.agent.prompts.function_calling_template import TOOL_DEFINITIONS
 from ..tools.search_tools import query_stock_price
@@ -46,7 +47,7 @@ DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的�
 - 当你判断无法直接根据你的知识输出回答，进行工具调用时，请回复你的思考过程，你调用工具的决策是怎么生成的
 - 保持简洁，不废话
 - 数据必须标注来源和时间
-- 当你生成最终回答的时候，请在回复的开头加上“执行完毕”四个字告知你本次回答是你的最终回答
+
 
 """
 
@@ -59,7 +60,7 @@ class SimpleReActAgent(PrimitiveAgent):
             llm: "LLMCore",
             system_prompt: str | None = None,
             character: Character | None = None,   # ← 直接接收 Character 实例
-            max_iteration : int | None = 2
+            max_iteration : int | None = 3,
 
     ):
         super().__init__(
@@ -70,17 +71,22 @@ class SimpleReActAgent(PrimitiveAgent):
         )
 
         self.max_iteration = max_iteration
+
         # 注册工具
         self.tools = TOOL_DEFINITIONS
+
+        self._history.append({"role": "system", "content": self.system_prompt})
+
+        self.memory_manager = TokenBudgetMemoryManager()
+
+        print(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
 
     def run(self, input_text: str) -> str:
         """ReAct 主循环（streaming）"""
         print("Agent 开始执行。。。🙌")
 
-        messages = [
-            {"role": "system", "content": self.system_prompt},
-            {"role": "user", "content": input_text},
-        ]
+        self._history.append({"role": "user", "content": input_text})
+        self._trim_history()
 
         for iteration in range(self.max_iteration):
             print(f"\n--- 第 {iteration + 1} 轮推理 ---")
@@ -89,7 +95,7 @@ class SimpleReActAgent(PrimitiveAgent):
             full_content = None
 
             # 消费 think 的事件流
-            for event in self.llm.think(messages, tools=self.tools, **self.character.to_api_params()):
+            for event in self.llm.think(self.get_history(), tools=self.tools, **self.character.to_api_params()):
                 if event["type"] == "content":
                     print(event["data"], end="", flush=True)   # 实时打印文本
                 elif event["type"] == "finish":
@@ -100,11 +106,10 @@ class SimpleReActAgent(PrimitiveAgent):
             assistant_msg: dict = {"role": "assistant", "content": full_content}
             if tool_calls:
                 assistant_msg["tool_calls"] = tool_calls
-            messages.append(assistant_msg)
+            self._history.append(assistant_msg)
 
             # 无工具调用 → 终态
             if not tool_calls:
-                self._history.append
                 print()
                 return full_content or ""
 
@@ -118,7 +123,7 @@ class SimpleReActAgent(PrimitiveAgent):
                 else:
                     result = self._execute_tool(tc["function"]["name"], args)
 
-                messages.append({
+                self._history.append({
                     "role": "tool",
                     "tool_call_id": tc["id"],
                     "content": json.dumps(result, ensure_ascii=False),
@@ -145,3 +150,15 @@ class SimpleReActAgent(PrimitiveAgent):
             return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
+
+
+    def _trim_history(self):
+        """
+        替换原有的基于消息条数的裁剪。
+        在每次调用 LLM 前执行。
+        """
+        self._history = self.memory_manager.trim_history(
+            self._history,
+            system_prompt=self.system_prompt,
+            tools=self.tools,
+        )

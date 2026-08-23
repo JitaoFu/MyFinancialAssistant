@@ -21,13 +21,27 @@ def agent_test2_multiround():
     # 创建llm核心
     core = LLMCore()
 
-    # 创建agent
-    test_react_agent = SimpleReActAgent(name="ReAct原型机", llm=core)
+    test_agent2 = SimpleReActAgent(name="ReAct原型机-002号", llm=core)
+    print("🤖 Agent 已启动（输入 quit 可以退出）\n")
+    while True:
+        try:
+            user_input = input("😊 You: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n👋 再见！")
+            break
 
-    # 运行
-    while(true):
+        if not user_input:
+            continue
+        if user_input.lower() == "quit":
+            print("👋 再见！")
+            break
+        if user_input.lower() == "reset":
+            test_agent2.reset()
+            print("🔄 会话已重置\n")
+            continue
 
-        test_react_agent.run("帮我查询一下利通电子的股价")
+        test_agent2.run(user_input)
+
 
 if __name__ == '__main__':
-    agent_test2()
+    agent_test2_multiround()

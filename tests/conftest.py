@@ -4,8 +4,11 @@
 pytest 会自动让此文件中的 fixture 对 tests/ 下所有子目录可见，
 无需手动 import。
 """
-import pytest
 
+import pytest, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 @pytest.fixture(autouse=True)
 def clean_llm_env(monkeypatch):

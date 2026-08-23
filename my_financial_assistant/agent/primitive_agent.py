@@ -20,7 +20,7 @@ class PrimitiveAgent(ABC):
         self.llm = llm
         self.system_prompt = system_prompt
         self.character = character or CharacterBuilder.default()
-        self._history: list[dict[str, ]] = []
+        self._history: list[dict[str, str]] = []
 
 
     @abstractmethod
@@ -36,9 +36,10 @@ class PrimitiveAgent(ABC):
         """添加消息到历史记录"""
         self._history.append(message)
 
-    def clear_history(self):
+    def reset(self):
         """清空历史记录"""
         self._history.clear()
+        self._history.append({"role": "system", "content": self.system_prompt})
 
     def get_history(self) -> list[str]:
         """获取历史记录"""
