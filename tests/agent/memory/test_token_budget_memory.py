@@ -1,7 +1,7 @@
 """test_token_budget_memory.py"""
 
 import pytest
-from my_financial_assistant.agent.memory.token_budget_memory import TokenBudgetMemoryManager
+from my_financial_assistant.memory.token_budget_memory import TokenBudgetMemoryManager
 
 
 @pytest.fixture

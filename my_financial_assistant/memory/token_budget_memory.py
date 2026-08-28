@@ -47,7 +47,8 @@ class TokenBudgetMemoryManager:
         """优先加载官方 tokenizer，失败则回退 tiktoken"""
         try:
             from transformers import AutoTokenizer
-            tok = AutoTokenizer.from_pretrained(name, trust_remote_code=True)
+            # TODO 开发阶段因为网络原因加上了local_files_only=True
+            tok = AutoTokenizer.from_pretrained(name, trust_remote_code=True, local_files_only=True)
             logger.info(f"✅ 加载官方 tokenizer: {name}")
             return tok
         except Exception as e:

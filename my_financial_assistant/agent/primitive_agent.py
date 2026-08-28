@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from typing import Optional
 from dataclasses import dataclass, fields, asdict
 from .CharacterBuilder import Character, CharacterBuilder
+from fastmcp import Client
+from my_financial_assistant.memory.token_budget_memory import TokenBudgetMemoryManager
 #from .message import Message
 
 
@@ -14,13 +16,17 @@ class PrimitiveAgent(ABC):
             name: str,
             llm: "LLMCore",
             system_prompt: str | None = None,
-            character: Character | None = None,   # ← 直接接收 Character 实例
+            character: Character | None = None, # ← 直接接收 Character 实例
+            # TODO 要不要换成一个顶层 MemoryManager类
+            memory_manager : TokenBudgetMemoryManager | None = None,
     ):
         self.name = name
         self.llm = llm
         self.system_prompt = system_prompt
         self.character = character or CharacterBuilder.default()
         self._history: list[dict[str, str]] = []
+        self.memory_manager = TokenBudgetMemoryManager()
+
 
 
     @abstractmethod

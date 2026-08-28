@@ -1,15 +1,11 @@
 from my_financial_assistant.core.llm import LLMCore
 from .CharacterBuilder import Character
-from .memory.token_budget_memory import TokenBudgetMemoryManager
 from .primitive_agent import PrimitiveAgent
-from my_financial_assistant.agent.prompts.function_calling_template import TOOL_DEFINITIONS
 from ..tools.search_tools import query_stock_price
 from typing import Union
-import json
+from fastmcp import Client
+import json, asyncio
 
-TOOL_MAP = {
-    "query_stock_price": query_stock_price,
-}
 
 DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的导师和严谨的分析师两种角色。
 
@@ -46,7 +42,7 @@ DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的�
 【输出要求】
 - 当你判断无法直接根据你的知识输出回答，进行工具调用时，请回复你的思考过程，你调用工具的决策是怎么生成的
 - 保持简洁，不废话
-- 数据必须标注来源和时间
+- 数据必须标注来源和时间，如果是网页搜索得来的则必须提供数据源网址
 
 
 """
@@ -60,7 +56,8 @@ class SimpleReActAgent(PrimitiveAgent):
             llm: "LLMCore",
             system_prompt: str | None = None,
             character: Character | None = None,   # ← 直接接收 Character 实例
-            max_iteration : int | None = 3,
+            max_iteration : int | None = 5,
+            mcp_client : Client,
 
     ):
         super().__init__(
@@ -72,19 +69,21 @@ class SimpleReActAgent(PrimitiveAgent):
 
         self.max_iteration = max_iteration
 
-        # 注册工具
-        self.tools = TOOL_DEFINITIONS
+        # tools_cache占位
+        self._tools_cache = None
+        self.mcp_client = mcp_client
 
+        # 初始化system_prompt
         self._history.append({"role": "system", "content": self.system_prompt})
 
-        self.memory_manager = TokenBudgetMemoryManager()
+
 
         print(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
 
-    def run(self, input_text: str) -> str:
+    async def run(self, input_text: str) -> str:
         """ReAct 主循环（streaming）"""
         print("Agent 开始执行。。。🙌")
-
+        tools = await self._get_tools()
         self._history.append({"role": "user", "content": input_text})
         self._trim_history()
 
@@ -95,7 +94,7 @@ class SimpleReActAgent(PrimitiveAgent):
             full_content = None
 
             # 消费 think 的事件流
-            for event in self.llm.think(self.get_history(), tools=self.tools, **self.character.to_api_params()):
+            for event in self.llm.think(self.get_history(), tools=tools, **self.character.to_api_params()):
                 if event["type"] == "content":
                     print(event["data"], end="", flush=True)   # 实时打印文本
                 elif event["type"] == "finish":
@@ -113,44 +112,90 @@ class SimpleReActAgent(PrimitiveAgent):
                 print()
                 return full_content or ""
 
-            # 执行工具，结果追加到历史
+            tool_tasks = []
             for tc in tool_calls:
                 print(f"\n🔧 调用工具: {tc['function']['name']}({tc['function']['arguments']})")
                 try:
                     args = json.loads(tc["function"]["arguments"])
                 except json.JSONDecodeError as e:
-                    result = {"error": f"Invalid JSON: {e}"}
+                    # JSON 解析失败的直接构造结果，不走网络
+                    self._history.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps({"error": f"Invalid JSON: {e}"}, ensure_ascii=False),
+                    })
                 else:
-                    result = self._execute_tool(tc["function"]["name"], args)
+                    # ✅ 创建协程任务，但不立即执行
+                    tool_tasks.append((tc, self._execute_tool_async(tc["function"]["name"], args)))
 
-                self._history.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": json.dumps(result, ensure_ascii=False),
-                })
-                print(f"📦 工具返回: {json.dumps(result, ensure_ascii=False)[:200]}")
+            # ✅ 所有工具并发执行，一起等
+            if tool_tasks:
+                results = await asyncio.gather(
+                    *[task for _, task in tool_tasks],
+                    return_exceptions=True
+                )
+
+                for (tc, _), result in zip(tool_tasks, results):
+                    if isinstance(result, Exception):
+                        # 只有 gather 层面的极端异常才走这里（如 CancelledError）
+                        content = f"[工具调用异常] {tc['function']['name']}: {result}"
+                    else:
+                        # ✅ 已经是最终字符串，直接用
+                        content = result
+
+                    self._history.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": content,
+                    })
+                    print(f"📦 工具返回: {content[:200]}")
 
         return "达到最大迭代次数，未能得出最终答案。"
 
-    def _execute_tool(self, name: str, arguments: Union[str, dict]) -> str:
-        if isinstance(arguments, str):
-            try:
-                args = json.loads(arguments)
-            except json.JSONDecodeError as e:
-                return json.dumps({"error": f"Invalid JSON: {e}"}, ensure_ascii=False)
-        else:
-            args = arguments
-
-        func = TOOL_MAP.get(name)
-        if not func:
-            return json.dumps({"error": f"Unknown tool: {name}"}, ensure_ascii=False)
-
+    async def _execute_tool_async(self, name: str, args: dict) -> str:
+        """返回值就是最终 content，外层直接用"""
         try:
-            result = func(**args)
-            return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
-        except Exception as e:
-            return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
+            result = await self.mcp_client.call_tool(name, args)
 
+            if result.is_error:
+                error_texts = [c.text for c in result.content if c.type == "text"]
+                return f"[工具错误] {name}: {chr(10).join(error_texts)}"
+
+            # ✅ 优先用 .data（FastMCP 自动解包）
+            if result.data is not None:
+                return str(result.data)
+
+            texts = []
+            for item in result.content:
+                if item.type == "text":
+                    texts.append(item.text)
+                elif item.type == "image":
+                    texts.append(f"[图片: {item.data[:50]}...]")
+                elif item.type == "resource":
+                    texts.append(f"[资源: {item.uri}]")
+
+            return "\n".join(texts)
+
+        except Exception as e:
+            return f"[工具调用异常] {name}: {e}"
+
+    async def _get_tools(self) -> list[dict]:
+        if self._tools_cache is not None:
+            return self._tools_cache
+
+        mcp_tools = await self.mcp_client.list_tools()
+        self._tools_cache = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "parameters": t.inputSchema,
+                }
+            }
+            for t in mcp_tools
+        ]
+        return self._tools_cache
 
     def _trim_history(self):
         """
@@ -160,5 +205,5 @@ class SimpleReActAgent(PrimitiveAgent):
         self._history = self.memory_manager.trim_history(
             self._history,
             system_prompt=self.system_prompt,
-            tools=self.tools,
+            tools=self._tools_cache,
         )
