@@ -4,7 +4,8 @@ from mcp.server.fastmcp import FastMCP
 from core.rag.document_process_pipeline import DocumentProcessPipeline
 from core.rag.retriever import HybridRetriever
 
-mcp = FastMCP("rag-tools")
+mcp = FastMCP("rag-tools",
+              instructions="This server contains common RAG tools")
 
 # 全局单例，避免每次工具调用都重新初始化
 processor = DocumentProcessPipeline()
@@ -12,8 +13,8 @@ retriever = HybridRetriever()
 
 
 @mcp.tool()
-def add_policy_document(file_path: str, doc_type: str = "policy") -> str:
-    """将政策文件、会议报告或公众号文章上传到知识库。
+def add_document(file_path: str, doc_type: str = "policy") -> str:
+    """将政策文件、会议报告或公众号文章上传到知识库进行持久化，以供后续使用
 
     支持 PDF、Word、HTML、TXT 格式。
     """
@@ -30,7 +31,7 @@ def add_policy_document(file_path: str, doc_type: str = "policy") -> str:
 
 
 @mcp.tool()
-def search_policy_knowledge(query: str, top_k: int = 5) -> str:
+def search_knowledge(query: str, top_k: int = 5) -> str:
     """在本地财务知识库中搜索政策条款、会议决议或行业分析。"""
     try:
         results = retriever.search(query=query, top_k=top_k)

@@ -78,18 +78,16 @@ class VectorStore:
             query_vector: List[float],
             limit: int = 30,
             doc_type: Optional[str] = None,
+            doc_id= None
     ) -> List[Dict]:
         """向量相似度搜索。"""
-        query_filter = None
+
+        must = []
         if doc_type:
-            query_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="doc_type",
-                        match=MatchValue(value=doc_type),
-                    )
-                ]
-            )
+            must.append(FieldCondition(key="doc_type", match=MatchValue(value=doc_type)))
+        if doc_id:
+            must.append(FieldCondition(key="doc_id", match=MatchValue(value=doc_id)))
+        query_filter = Filter(must=must) if must else None
 
         result = self._client.query_points(
             collection_name=self.collection_name,
@@ -131,6 +129,31 @@ class VectorStore:
         info = self._client.get_collection(self.collection_name)
         return info.points_count
 
+    def count_by_doc_id(self, doc_id: str) -> int:
+        """统计某 doc_id 的点数（供 exists/删除计数用）。"""
+        result = self._client.count(
+            collection_name=self.collection_name,
+            count_filter=Filter(must=[
+                FieldCondition(key="doc_id", match=MatchValue(value=doc_id))
+            ]),
+            exact=True,
+        )
+        return result.count
+
+    def iter_payloads(self, page_size: int = 256):
+        """滚动遍历全部 payload（供 list_all / 按文件名查找用）。"""
+        offset = None
+        while True:
+            points, offset = self._client.scroll(
+                collection_name=self.collection_name,
+                limit=page_size, offset=offset, with_payload=True,
+            )
+            if not points:
+                break
+            for p in points:
+                yield p.payload
+            if offset is None:
+                break
 
 # ---------- 单例工厂 ----------
 _vector_store_instances: dict[tuple[str, str, int], "VectorStore"] = {}

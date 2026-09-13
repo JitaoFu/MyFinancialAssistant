@@ -1,7 +1,6 @@
 from my_financial_assistant.core.llm import LLMCore
 from .CharacterBuilder import Character
 from .primitive_agent import PrimitiveAgent
-from ..tools.search_tools import query_stock_price
 from typing import Union
 from fastmcp import Client
 import json, asyncio

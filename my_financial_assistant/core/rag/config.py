@@ -8,8 +8,9 @@ from dataclasses import dataclass
 class RAGConfig:
     # ========== Qdrant ==========
     # TODO 后续改成本地部署或者远程部署
-    qdrant_url: str = os.getenv("QDRANT_URL", ":memory:")
+    qdrant_url: str = os.getenv("QDRANT_URL", "http://localhost:6333")
     qdrant_api_key: str = os.getenv("QDRANT_API_KEY", None)
+    # TODO collection_name 或改为常量配置而不是写在这
     collection_name: str = os.getenv("QDRANT_COLLECTION", "financial_docs")
     # bge-small-zh-v1.5 输出 512 维；若换成 bge-large-zh-v1.5 则是 1024
     vector_dim: int = int(os.getenv("VECTOR_DIM", "512"))

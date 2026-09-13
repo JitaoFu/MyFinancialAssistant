@@ -16,12 +16,12 @@ class HybridRetriever:
         self.config = config
 
         from .vector_store import get_vector_store
-        from .bm25_store import BM25Store
+        from .bm25_store import get_bm25_store
         from .reranker import Reranker
 
         self._embedding = get_embedding_model(self.config)
         self._vector_store = get_vector_store(self.config)
-        self._bm25_store = BM25Store(index_path=config.bm25_index_path)
+        self._bm25_store = get_bm25_store(index_path=config.bm25_index_path)
         self._reranker = Reranker(
             model_name=config.reranker_model,
             device=config.reranker_device,
@@ -33,6 +33,7 @@ class HybridRetriever:
             query: str,
             top_k: int = 5,
             doc_type: Optional[str] = None,
+            doc_id= None
     ) -> List[Dict]:
         """执行混合检索，返回精排后的结果列表。"""
         # 第1步: 向量检索
@@ -41,6 +42,7 @@ class HybridRetriever:
             query_vector=query_vector,
             limit=self.config.search_top_k,
             doc_type=doc_type,
+            doc_id=doc_id,
         )
 
         # 第2步: BM25 检索
@@ -48,6 +50,7 @@ class HybridRetriever:
             query,
             limit=self.config.search_top_k,
             doc_type=doc_type,
+            doc_id=doc_id,
         )
 
         # 第3步: RRF 融合

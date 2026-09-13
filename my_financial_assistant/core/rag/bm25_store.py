@@ -2,6 +2,7 @@
 import logging
 import os
 import pickle
+import threading
 from typing import List, Dict, Optional
 
 try:
@@ -90,6 +91,7 @@ class BM25Store:
             query: str,
             limit: int = 30,
             doc_type: Optional[str] = None,
+            doc_id= None
     ) -> List[Dict]:
         """BM25 关键词检索。"""
         if not self._bm25:
@@ -115,6 +117,8 @@ class BM25Store:
                 continue
             # doc_type 过滤（metadata 中存有 doc_type 时生效）
             if doc_type and doc["metadata"].get("doc_type") != doc_type:
+                continue
+            if doc_id and doc["doc_id"] != doc_id:      # ← 新增这一行
                 continue
             results.append(
                 {
@@ -207,3 +211,26 @@ class BM25Store:
             logger.info(f"BM25 索引已加载: {len(self._documents)} 个文档块")
         except Exception as e:
             logger.warning(f"BM25 索引加载失败，将重建空索引: {e}")
+
+    # ---------- 单例工厂 ----------
+_bm25_instances: dict[str, "BM25Store"] = {}
+_bm25_lock = threading.Lock()
+
+_MEMORY_KEY = ":memory:"
+
+
+def get_bm25_store(index_path: Optional[str] = None) -> "BM25Store":
+    """BM25Store 单例工厂。
+
+    以 index_path 为 key 缓存。同一进程内无论谁调用
+    （processor 入库、retriever 检索、MCP server 管理），
+    拿到的都是同一个实例——根治"双实例索引不同步"问题。
+
+    注意: index_path=None 表示纯内存模式，所有 None 调用方
+    共享同一个内存实例（key 统一为 ":memory:"）。
+    """
+    key = index_path or _MEMORY_KEY
+    with _bm25_lock:
+        if key not in _bm25_instances:
+            _bm25_instances[key] = BM25Store(index_path=index_path)
+        return _bm25_instances[key]
