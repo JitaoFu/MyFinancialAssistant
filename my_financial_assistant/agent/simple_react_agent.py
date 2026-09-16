@@ -4,7 +4,7 @@ from .primitive_agent import PrimitiveAgent
 from typing import Union
 from fastmcp import Client
 import json, asyncio
-
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的导师和严谨的分析师两种角色。
 
@@ -46,6 +46,8 @@ DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的�
 
 """
 
+
+
 class SimpleReActAgent(PrimitiveAgent):
 
     def __init__(
@@ -79,6 +81,8 @@ class SimpleReActAgent(PrimitiveAgent):
 
         print(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
 
+    TOOL_TIMEOUT = 30  # 单次工具调用超时（秒）
+
     async def run(self, input_text: str) -> str:
         """ReAct 主循环（streaming）"""
         print("Agent 开始执行。。。🙌")
@@ -99,8 +103,12 @@ class SimpleReActAgent(PrimitiveAgent):
                 elif event["type"] == "finish":
                     tool_calls = event["tool_calls"]
                     full_content = event["content"]
+                elif event["type"] == "error":
+                    err_msg = f"[模型调用失败] {event['message']}"
+                    print(err_msg)
+                    return err_msg
 
-            # 构造 assistant 消息，追加到历史
+    # 构造 assistant 消息，追加到历史
             assistant_msg: dict = {"role": "assistant", "content": full_content}
             if tool_calls:
                 assistant_msg["tool_calls"] = tool_calls
@@ -149,12 +157,28 @@ class SimpleReActAgent(PrimitiveAgent):
                     })
                     print(f"📦 工具返回: {content[:200]}")
 
-        return "达到最大迭代次数，未能得出最终答案。"
+                    # 每轮工具结果回填后裁剪一次，防止多轮迭代 + 大工具结果中途超限
+                    self._trim_history()
+
+        return await self._summarize_on_budget_exhausted()
+
+    # TODO 重试有重复执行风险（响应丢失但服务端实际执行了），当前工具全是只读查询所以幂等安全；如果以后有下单类写操作工具，要加请求 ID 去重。
+    @retry(
+        wait=wait_exponential(multiplier=1, max=10),  # 指数退避：1s→2s→4s...封顶10s
+        stop=stop_after_attempt(3),                    # 最多试3次
+        reraise=True,                                  # 重试耗尽后抛原异常，交给上层构造错误消息
+    )
+    async def _call_mcp_tool(self, name: str, args: dict):
+        """带超时的单次工具调用。超时/网络异常触发重试。"""
+        return await asyncio.wait_for(
+            self.mcp_client.call_tool(name, args),
+            timeout=self.TOOL_TIMEOUT,
+        )
 
     async def _execute_tool_async(self, name: str, args: dict) -> str:
         """返回值就是最终 content，外层直接用"""
         try:
-            result = await self.mcp_client.call_tool(name, args)
+            result = await self._call_mcp_tool(name, args)
 
             if result.is_error:
                 error_texts = [c.text for c in result.content if c.type == "text"]
@@ -195,6 +219,30 @@ class SimpleReActAgent(PrimitiveAgent):
             for t in mcp_tools
         ]
         return self._tools_cache
+
+    async def _summarize_on_budget_exhausted(self) -> str:
+        """迭代用尽后，基于已收集的工具结果做最终总结，而不是宣告失败。"""
+        print("\n⚠️ 达到最大迭代次数，基于已收集信息生成总结...")
+        summary_prompt = (
+            "你的工具调用迭代次数已用尽，无法再调用工具。"
+            "请根据对话中已获取的全部工具返回结果，直接回答用户的最新问题："
+            "能回答多少答多少，缺失的信息明确标注'未能获取'。不要编造数据。"
+        )
+        # 不传 tools → 模型物理上无法再调用工具
+        messages = self.get_history() + [{"role": "user", "content": summary_prompt}]
+        final = None
+        for event in self.llm.think(messages, **self.character.to_api_params()):
+            if event["type"] == "content":
+                print(event["data"], end="", flush=True)
+            elif event["type"] == "finish":
+                final = event["content"]
+            elif event["type"] == "error":
+                return f"[总结生成失败] {event['message']}"
+        print()
+        if final:
+            # 总结写回历史，保持多轮对话连续；总结 prompt 本身不入历史（避免污染轮次结构）
+            self._history.append({"role": "assistant", "content": final})
+        return final or ""
 
     def _trim_history(self):
         """
