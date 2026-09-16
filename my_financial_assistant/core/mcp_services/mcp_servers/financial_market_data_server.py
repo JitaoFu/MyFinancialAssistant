@@ -4,10 +4,10 @@ import requests
 import pandas as pd
 import akshare as ak
 import ta
-
+from datetime import datetime
 
 mcp = FastMCP("FinanceDataServer",
-              instructions="存放用于查询金融市场数据的工具，可查询股市，债市，贵金属数据等等")
+              instructions="存放用于查询金融市场数据的工具，可查询股市，债市，贵金属数据等等，目前不支持除A股，港股，美股之外的股市")
 
 
 # ============================================================
@@ -17,7 +17,7 @@ mcp = FastMCP("FinanceDataServer",
 import requests
 
 @mcp.tool()
-def get_a_stock_realtime(symbol: str) -> str:
+def get_a_stock_quote(symbol: str) -> str:
     """获取A股个股实时行情。
     symbol: 股票代码，如 600519、000001
     """
@@ -35,12 +35,12 @@ def get_a_stock_realtime(symbol: str) -> str:
 
         # 返回格式: v_sh600519="1~贵州茅台~600519~1304.66~...";
         if '="' not in text or text.endswith('="";'):
-            return f"未找到股票 {symbol}"
+            return f"查询失败: 未找到股票 {symbol}"
 
         raw = text.split('"')[1]
         fields = raw.split("~")
         if len(fields) < 45:
-            return f"数据解析异常: {symbol}"
+            return f"查询失败: 数据解析异常 {symbol}"
 
         name       = fields[1]
         price      = float(fields[3])
@@ -70,38 +70,14 @@ def get_a_stock_realtime(symbol: str) -> str:
 
 
 @mcp.tool()
-def get_a_stock_history(symbol: str, days: int = 30) -> str:
-    """获取A股个股历史日K线（前复权）。
-    symbol: 股票代码，如 600519、000001
-    days: 返回最近N个交易日，默认30，最大800
-    """
+def get_a_stock_history(symbol: str, days: int = 20) -> str:
+    """获取A股个股历史行情（前复权）。symbol 为6位代码如 600519、000001、
+    300750。days 为交易日数量：≤800 返回日K线（约3年），≤1500 返回周K线，
+    更大返回月K线。数据截至最近一个交易日。"""
     try:
-        days = max(1, min(days, 800))
-        prefix = "sh" if symbol.startswith(("6", "9")) else "sz"
-        code = f"{prefix}{symbol}"
-
-        url = "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-        resp = requests.get(url, params={
-            "param": f"{code},day,,,{days},qfq",
-        }, timeout=10)
-        data = resp.json().get("data", {}).get(code, {})
-
-        # 优先取 qfqday，回退到 day
-        klines = data.get("qfqday") or data.get("day") or []
-        if not klines:
-            return f"未找到股票 {symbol} 的历史数据"
-
-        # 只取最近 days 条
-        klines = klines[-days:]
-
-        lines = [f"📊 {symbol} 最近{len(klines)}个交易日K线（前复权）"]
-        lines.append(f"{'日期':<12} {'开盘':>8} {'收盘':>8} {'最高':>8} {'最低':>8} {'成交量(手)':>10}")
-        lines.append("-" * 62)
-        for k in klines:
-            date, open_p, close, high, low, vol = k[0], k[1], k[2], k[3], k[4], k[5]
-            lines.append(f"{date:<12} {float(open_p):>8.2f} {float(close):>8.2f} {float(high):>8.2f} {float(low):>8.2f} {float(vol):>10.0f}")
-
-        return "\n".join(lines)
+        s = symbol.strip().zfill(6)
+        prefix = "sh" if s.startswith(("6", "9", "5")) else "sz"
+        return _history_tool(f"{prefix}{s}", days, s)
     except Exception as e:
         return f"查询失败: {e}"
 
@@ -151,6 +127,88 @@ def get_a_stock_index() -> str:
     except Exception as e:
         return f"查询失败: {e}"
 
+@mcp.tool()
+def get_hk_stock_quote(symbol: str) -> str:
+    """获取港股个股实时行情（含市盈率、市值）。symbol 为5位数字代码，
+    如 00700、09988（'0700.HK' 应转为 '00700'）。"""
+    try:
+        # 抽数字兼容各种格式: 0700.HK / hk0700 / 700 / 00700
+        s = "".join(ch for ch in symbol if ch.isdigit())
+        if len(s) > 5:
+            s = s[-5:]          # 防止 "HK00700" 之类前缀混入多余数字
+        s = s.zfill(5)
+        if len(s) != 5 or s == "00000":
+            return f"查询失败: 无法识别港股代码 {symbol}"
+        p = _gtimg_raw(f"hk{s}")
+        if not p or p[3] in ("", "0"):
+            return f"查询失败: 未找到港股 {s}"
+        cap = float(p[45])
+        cap_str = (f"{cap/10000:.2f}万亿港元" if cap >= 10000
+                   else f"{cap:.1f}亿港元")
+        return (f"{p[1]}({s}.HK) 现价 {p[3]} {p[75]}，"
+                f"涨跌 {p[31]}({p[32]}%)，今高 {p[33]} 今低 {p[34]}，"
+                f"市盈率(TTM) {p[39]}，总市值 {cap_str}，"
+                f"52周区间 {p[49]}~{p[48]}，"
+                f"行情时间 {p[30]}（腾讯行情接口）")
+    except Exception as e:
+        return f"查询失败: {e}"
+
+
+@mcp.tool()
+def get_hk_stock_history(symbol: str, days: int = 20) -> str:
+    """获取港股个股历史行情（前复权）。symbol 为5位数字代码如 00700、09988
+    （'0700.HK' 应转为 '00700'）。days 为交易日数量：≤800 返回日K线（约3年），
+    ≤1500 返回周K线，更大返回月K线。数据截至最近一个交易日。"""
+    try:
+        s = "".join(ch for ch in symbol if ch.isdigit())
+        if len(s) > 5:
+            s = s[-5:]
+        s = s.zfill(5)
+        if len(s) != 5 or s == "00000":
+            return f"查询失败: 无法识别港股代码 {symbol}"
+        return _history_tool(f"hk{s}", days, f"hk{s}")
+    except Exception as e:
+        return f"查询失败: {e}"
+
+@mcp.tool()
+def get_us_stock_quote(symbol: str) -> str:
+    """获取美股个股实时行情（含市盈率、市值）。symbol 为美股代码，
+    如 AAPL, TSLA, NVDA, MSFT, GOOGL，无需交易所后缀。
+    注意：数据延时约15分钟。"""
+    try:
+        s = symbol.strip().upper().lstrip("us")
+        p = _gtimg_raw(f"us{s}")   # 完整版，不带 s_
+        if not p or p[3] in ("", "0"):
+            return f"查询失败: 未找到美股 {s}"
+        # 美股完整版字段索引（已对真实返回交叉验证）：
+        # [3]现价 [4]昨收 [31]涨跌额 [32]涨跌幅% [33]最高 [34]最低
+        # [37]成交额(USD) [39]市盈率 [45]总市值(亿美元) [47]EPS
+        # [48][49]52周高低
+        cap = float(p[45])
+        cap_str = f"{cap/10000:.2f}万亿美元" if cap >= 10000 else f"{cap:.1f}亿美元"
+        return (f"{p[1]}({s}) 现价 {p[3]} {p[35]}，涨跌 {p[31]}({p[32]}%)，"
+                f"今日最高 {p[33]} 最低 {p[34]}，"
+                f"市盈率 {p[39]}，EPS {p[47]}，总市值 {cap_str}，"
+                f"52周区间 {p[49]}~{p[48]}，"
+                f"行情时间 {p[30]}（腾讯行情接口，美股数据延时约15分钟）")
+    except Exception as e:
+        return f"查询失败: {e}"
+
+@mcp.tool()
+def get_us_stock_history(symbol: str, days: int = 20) -> str:
+    """获取美股个股历史行情（前复权）。symbol 如 AAPL, TSLA, NVDA。
+    days 为交易日数量：≤800 返回日K线（约3年），≤1500 返回周K线，
+    更大返回月K线。数据截至最近一个交易日。"""
+    try:
+        s = symbol.strip().upper().lstrip("us")
+        for suffix in (".OQ", ".N"):
+            try:
+                return _history_tool(f"us{s}{suffix}", days, s)
+            except ValueError:
+                continue
+        return f"查询失败: {s} 未找到K线数据"
+    except Exception as e:
+        return f"查询失败: {e}"
 
 # ============================================================
 # 三、现货贵金属（黄金 / 白银）
@@ -364,58 +422,6 @@ def get_global_indices() -> str:
         return f"查询失败: {e}"
 
 
-@mcp.tool()
-def get_us_stock_quote(symbol: str) -> str:
-    """获取美股个股实时行情。
-    symbol: 美股代码如 AAPL, TSLA, MSFT, NVDA, GOOGL"""
-    try:
-        df = ak.stock_us_spot_em()
-        match = df[
-            df["代码"].str.contains(symbol.upper(), case=False, na=False) |
-            df["名称"].str.contains(symbol, case=False, na=False)
-            ]
-        if match.empty:
-            return f"未找到美股 '{symbol}'"
-        r = match.iloc[0]
-        return (
-            f"📈 {r['名称']} ({r['代码']})\n"
-            f"最新价: {r['最新价']}\n"
-            f"涨跌幅: {r['涨跌幅']}%\n"
-            f"今开: {r['今开']} | 最高: {r['最高']} | 最低: {r['最低']}\n"
-            f"成交量: {r['成交量']} | 成交额: {r['成交额']}"
-        )
-    except Exception as e:
-        return f"查询失败: {e}"
-
-
-@mcp.tool()
-def get_us_stock_history(
-        symbol: str = "AAPL",
-        period: str = "daily",
-        start_date: str = "2026-01-01",
-        end_date: str = "2026-08-24",
-        adjust: str = "qfq"
-) -> str:
-    """获取美股个股历史K线。
-    symbol: 美股代码如 AAPL, TSLA
-    period: daily/weekly/monthly
-    返回最近20条。"""
-    try:
-        df = ak.stock_us_hist(
-            symbol=symbol, period=period,
-            start_date=start_date.replace("-", ""),
-            end_date=end_date.replace("-", ""),
-            adjust=adjust
-        )
-        if df.empty:
-            return f"无 {symbol} 数据"
-        recent = df.tail(20)
-        lines = [f"📈 {symbol} 美股历史 (最近{len(recent)}条):\n"]
-        for _, r in recent.iterrows():
-            lines.append(f"  {r.to_dict()}")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"查询失败: {e}"
 
 
 # ============================================================
@@ -586,6 +592,49 @@ def get_macro_data(country: str = "china", indicator: str = "cpi") -> str:
     except Exception as e:
         return f"查询失败: {e}"
 
+def _gtimg_raw(code: str) -> list:
+    """调腾讯行情接口，返回 ~ 分隔的字段列表。失败抛异常。"""
+    r = requests.get(f"https://qt.gtimg.cn/q={code}" , timeout=5)
+    r.encoding = "gbk"
+    if "none_match" in r.text or '="' not in r.text:
+        raise ValueError(f"行情接口无此代码: {code}")
+    return r.text.split('"')[1].split("~")
+
+def _kline_to_text(code_label: str, rows: list, label: str) -> str:
+    lines = [f"{r[0]} 开{r[1]} 收{r[2]} 高{r[3]} 低{r[4]} 量{r[5]}"
+             for r in rows]
+    return (f"{code_label} 最近{len(rows)}条{label}（前复权，腾讯行情接口，"
+            f"数据截至 {rows[-1][0]}）：\n" + "\n".join(lines))
+
+
+def _history_tool(code: str, days: int, code_label: str) -> str:
+    """跨度自适应周期的历史K线公共逻辑。"""
+    days = max(5, min(days, 2500))
+    if days <= 800:
+        period, label = "day", "日K线"      # ≤约3.3年，保留日内节奏细节
+    elif days <= 1500:
+        period, label = "week", "周K线"     # 3~30年
+    else:
+        period, label = "month", "月K线"    # 更久/上市以来
+    rows = _gtimg_kline(code, days, period)
+    return _kline_to_text(code_label, rows, label)
+
+
+def _gtimg_kline(code: str, n: int, period: str = "day",
+                 fq: str = "qfq", start: str = "2000-01-01") -> list:
+    """腾讯K线接口。period: day/week/month。返回最近 n 条 [(日期,开,收,高,低,量)]"""
+    count = min(n + 5, 2000)   # 接口硬上限2000，超了报 param error
+    url = (f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+           f"?param={code},{period},{start},,{count},{fq}")
+    d = requests.get(url, timeout=10).json()
+    if not isinstance(d.get("data"), dict):
+        raise ValueError("K线接口参数错误")
+    key = list(d["data"].keys())[0]
+    rows = (d["data"][key].get(f"{fq}{period}")
+            or d["data"][key].get(period) or [])
+    if not rows:
+        raise ValueError(f"K线接口无数据: {code} {period}")
+    return [r[:6] for r in rows[-n:]]
 
 # ============================================================
 # 启动
