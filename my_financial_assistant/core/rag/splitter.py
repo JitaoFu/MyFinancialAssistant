@@ -10,6 +10,10 @@ splitter.py — 标题感知文档切分器（修复版）
    占位块并打上 meta["orphan_heading"]=True，信息零丢失。
 3. 收紧标题判定：数字编号行需通过防误判校验（不以句号/逗号等结尾、
    长度不超过上限），减少政策文件正文列表项被误判为标题。
+4. 表格感知切块：Markdown 表格（连续 | 开头的行）作为原子单元参与
+   组块，绝不拦腰截断；超过 chunk_size 的大表按「行」切分，每个
+   续表自动重复表头行，保证任何一块都能独立解读列含义。
+   块间重叠（overlap）只在纯文本尾部之间传递，表格行绝不跨块复制。
 """
 
 import re
@@ -43,6 +47,37 @@ _NUM_HEADING_RE = re.compile(r"^\d+[\.、．]\s*\S.*")
 
 _HEADING_MAX_LEN = 40          # 超过此长度的行不视为标题
 _BODY_END_CHARS = "。，；,;：:！!？?"  # 以这些字符结尾的数字行视为正文而非标题
+
+# Markdown 表格分隔行：|---|---| 或 docling 风格的 |------（可无闭合竖线）
+_TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]+\|?\s*$")
+
+
+def _is_table_line(line: str) -> bool:
+    """判断一行是否属于 Markdown 表格（表头/分隔行/数据行）。"""
+    return line.lstrip().startswith("|")
+
+
+_MULTI_SPACE_RE = re.compile(r" {2,}")
+_DOT_LEADER_RE = re.compile(r"\.{4,}")      # 目录点线：........
+_LONG_DASH_RE = re.compile(r"-{3,}")        # 分隔行长横线：----------
+
+
+def _normalize_line(line: str) -> str:
+    """行级规整：去尾部空格；表格行额外压缩对齐空格与装饰字符。
+
+    docling 等解析器会把单元格 pad 到固定终端宽度（行尾/单元格间大量
+    空格，单行可达 450+ 字）；目录表的点线 leader 和分隔行的长横线
+    同样是纯装饰。Markdown 表格不依赖这些字符对齐，压缩后行长大幅
+    下降、信息密度提升，且标题/页码/列结构全部保留。
+    """
+    line = line.rstrip()
+    if _is_table_line(line):
+        line = _MULTI_SPACE_RE.sub(" ", line)
+        if _TABLE_SEP_RE.match(line):
+            line = _LONG_DASH_RE.sub("---", line)   # 分隔行压成标准形态
+        else:
+            line = _DOT_LEADER_RE.sub("...", line)  # 目录点线只留省略号
+    return line
 
 
 @dataclass
@@ -126,24 +161,9 @@ class TextSplitter:
         body = "\n".join(body_lines).strip()
         if not body:
             return []
-        if len(body) <= self.chunk_size:
-            pieces = [body]
-        else:
-            pieces = []
-            start = 0
-            n = len(body)
-            while start < n:
-                end = min(start + self.chunk_size, n)
-                # 尽量在换行处断开，避免切碎句子
-                if end < n:
-                    nl = body.rfind("\n", start + self.chunk_size // 2, end)
-                    if nl > start:
-                        end = nl + 1
-                pieces.append(body[start:end].strip())
-                if end >= n:
-                    break
-                start = max(end - self.chunk_overlap, start + 1)
-            pieces = [p for p in pieces if p]
+
+        pieces = self._pack_units(body)
+        pieces = self._apply_overlap(pieces)
 
         # 标题钉回：每块头部带上所属标题（去重）
         if heading:
@@ -154,13 +174,158 @@ class TextSplitter:
         return pieces
 
     # ------------------------------------------------------------------
+    # 单元划分：把正文切成 文本段 / 表格块 交替的单元序列。
+    # 表格块 = 连续的 | 开头行，是切块的最小完整单元（不可拦腰截断）。
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _split_units(body: str) -> List[Tuple[str, str]]:
+        units: List[Tuple[str, str]] = []
+        cur_kind: Optional[str] = None
+        cur: List[str] = []
+        for ln in body.split("\n"):
+            kind = "table" if _is_table_line(ln) else "text"
+            if kind == cur_kind:
+                cur.append(ln)
+            else:
+                if cur:
+                    units.append((cur_kind, "\n".join(cur)))
+                cur_kind, cur = kind, [ln]
+        if cur:
+            units.append((cur_kind, "\n".join(cur)))
+        return units
+
+    # ------------------------------------------------------------------
+    # 组块：贪心把单元装入 chunk。
+    # - 表格优先整体放入当前块；放不下则独占一块；独占也放不下才按行拆。
+    # - 文本按行累加，超长单行（长段落）退化为字符滑窗兜底。
+    # ------------------------------------------------------------------
+    def _pack_units(self, body: str) -> List[str]:
+        pieces: List[str] = []
+        cur = ""
+
+        def flush():
+            nonlocal cur
+            if cur.strip():
+                pieces.append(cur.strip())
+            cur = ""
+
+        for kind, unit in self._split_units(body):
+            if kind == "table":
+                candidate = f"{cur}\n{unit}" if cur else unit
+                if len(candidate) <= self.chunk_size:
+                    cur = candidate
+                    continue
+                flush()
+                if len(unit) <= self.chunk_size:
+                    pieces.append(unit)          # 表格整体独占一块
+                else:
+                    pieces.extend(self._split_table(unit))  # 大表按行拆
+            else:
+                for ln in unit.split("\n"):
+                    candidate = f"{cur}\n{ln}" if cur else ln
+                    if len(candidate) <= self.chunk_size:
+                        cur = candidate
+                    else:
+                        flush()
+                        if len(ln) > self.chunk_size:
+                            # 无换行可用的超长段落：字符滑窗兜底
+                            pieces.extend(self._split_long_line(ln))
+                        else:
+                            cur = ln
+        flush()
+        return pieces
+
+    # ------------------------------------------------------------------
+    # 大表按行切分：每个续表自动重复表头（表头行 + 分隔行），
+    # 保证任何一块都能独立解读列含义；表格行本身绝不截断。
+    # ------------------------------------------------------------------
+    def _split_table(self, table: str) -> List[str]:
+        lines = table.split("\n")
+        header_lines: List[str] = []
+        if lines and _is_table_line(lines[0]):
+            header_lines.append(lines[0])
+            if len(lines) > 1 and _TABLE_SEP_RE.match(lines[1].strip()):
+                header_lines.append(lines[1])
+        rows = lines[len(header_lines):]
+        header = "\n".join(header_lines)
+
+        parts: List[str] = []
+        cur = header
+        for row in rows:
+            candidate = f"{cur}\n{row}" if cur else row
+            if cur and len(candidate) > self.chunk_size:
+                parts.append(cur)
+                cur = header
+                candidate = f"{cur}\n{row}" if cur else row
+                if len(row) > self.chunk_size:
+                    logger.warning(
+                        f"表格单行超长（{len(row)}字），无法继续拆分，原样保留"
+                    )
+            cur = candidate
+        if cur and cur != header:
+            parts.append(cur)
+        if len(parts) > 1:
+            logger.info(
+                f"大表按行切分: {len(table)}字 → {len(parts)} 个续表（表头已重复）"
+            )
+        return parts
+
+    # ------------------------------------------------------------------
+    # 无换行长段落的字符滑窗兜底（尽量在句读处断开）
+    # ------------------------------------------------------------------
+    def _split_long_line(self, line: str) -> List[str]:
+        pieces: List[str] = []
+        start, n = 0, len(line)
+        while start < n:
+            end = min(start + self.chunk_size, n)
+            if end < n:
+                # 优先在句读标点处断开
+                cut = -1
+                for ch in "。；;！!？?":
+                    cut = max(cut, line.rfind(ch, start + self.chunk_size // 2, end))
+                if cut > start:
+                    end = cut + 1
+            pieces.append(line[start:end].strip())
+            start = end
+        return [p for p in pieces if p]
+
+    # ------------------------------------------------------------------
+    # 块间重叠：只把上一块的【纯文本尾部】传递给下一块，
+    # 前块以表格行结尾时不复制（表行跨块重复会破坏续表结构）。
+    # ------------------------------------------------------------------
+    def _apply_overlap(self, pieces: List[str]) -> List[str]:
+        if self.chunk_overlap <= 0 or len(pieces) < 2:
+            return pieces
+        out = [pieces[0]]
+        for cur in pieces[1:]:
+            prev = out[-1]
+            last_line = prev.rstrip().rsplit("\n", 1)[-1]
+            if _is_table_line(last_line):
+                out.append(cur)
+                continue
+            tail = prev[-self.chunk_overlap:]
+            nl = tail.find("\n")
+            if nl >= 0:
+                tail = tail[nl + 1:]          # 在行边界切齐，不带半行
+            tail = tail.strip()
+            # 超长行滑窗块没有换行：tail 仍是整段截取，原样使用
+            if not tail or cur.startswith(tail):
+                out.append(cur)
+                continue
+            if len(cur) + len(tail) + 1 > self.chunk_size * 1.1:
+                out.append(cur)               # 注入会导致明显超长则放弃重叠
+                continue
+            out.append(f"{tail}\n{cur}")
+        return out
+
+    # ------------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------------
     def split(self, text: str, doc_id: str = "") -> List[Chunk]:
         if not text or not text.strip():
             return []
 
-        lines = text.splitlines()
+        lines = [_normalize_line(l) for l in text.splitlines()]
         segments = self._segment(lines)
 
         chunks: List[Chunk] = []

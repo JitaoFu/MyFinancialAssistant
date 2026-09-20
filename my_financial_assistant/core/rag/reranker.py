@@ -1,6 +1,6 @@
 """Reranker - 基于 BGE-Reranker 的交叉编码器重排序"""
 import logging
-from typing import List, Dict, Union
+from typing import List, Dict, Optional, Union
 
 try:
     from FlagEmbedding import FlagReranker
@@ -39,18 +39,24 @@ class Reranker:
             query: str,
             passages: List[str],
             top_k: int = 5,
+            max_length: Optional[int] = None,
     ) -> List[Dict]:
         """对 passages 重排序，返回与 passages 等长且按分数降序的结果。
 
         返回: [{"passage": 原文, "score": 分数}, ...]，长度为
         min(len(passages), top_k)。passage 保留原文，调用方可凭
         引用/位置对应回自己携带 chunk_id 的候选对象。
+
+        max_length: 交叉编码的最大 token 长度，None 用模型默认（512）。
+        CPU 评测等算力受限场景可降到 256，耗时近似随长度平方下降；
+        超长部分被截断，对"答案在块前半段"的场景影响很小。
         """
         if not passages:
             return []
 
         pairs = [[query, p] for p in passages]
-        scores = self._reranker.compute_score(pairs)
+        kwargs = {"max_length": max_length} if max_length else {}
+        scores = self._reranker.compute_score(pairs, **kwargs)
 
         # compute_score 单条时返回标量，统一成列表
         if isinstance(scores, (int, float)):
