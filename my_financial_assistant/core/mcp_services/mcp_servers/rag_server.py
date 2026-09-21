@@ -316,7 +316,7 @@ def list_documents() -> str:
 @mcp.tool
 def delete_document(doc_id: str) -> str:
     """从知识库中删除指定文档及其全部检索片段（不可恢复）。"""
-    print(f"[rag]: 收到删除请求 doc_id={doc_id}")
+    logger.info(f"收到删除请求 doc_id={doc_id}")
     backend = get_backend()
     if not backend.exists(doc_id):
         return _doc_id_error(doc_id)
@@ -340,7 +340,7 @@ def search(query: str, top_k: int = 5, doc_id: Optional[str] = None) -> str:
     - 若返回"没有找到"，可以尝试换一种更具体的问法，或用 web_search 兜底。
     """
 
-    print(f"[rag]: 检索 query={query!r}, top_k={top_k}, doc_id={doc_id}")
+    logger.info(f"检索 query={query!r}, top_k={top_k}, doc_id={doc_id}")
     top_k = max(1, min(int(top_k), 20))  # 限制范围，防止滥用
 
     backend = get_backend()
