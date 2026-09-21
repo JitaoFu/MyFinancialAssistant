@@ -13,8 +13,8 @@ eval_failure_analysis.py — 评测未命中题的失败归因
     D. 跨库撞车（top 结果来自错误文档且分数更高）
 
 用法：
-    .financial_assistant/Scripts/python.exe tools/eval_failure_analysis.py
-    .financial_assistant/Scripts/python.exe tools/eval_failure_analysis.py --report eval_results/eval_xxx.json
+    .financial_assistant/Scripts/python.exe eval/eval_failure_analysis.py
+    .financial_assistant/Scripts/python.exe eval/eval_failure_analysis.py --report eval/reports/eval_xxx.json
 """
 
 import argparse
@@ -33,8 +33,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-RESULTS_DIR = PROJECT_ROOT / "eval_results"
+sys.path.insert(0, str(PROJECT_ROOT / "eval"))
+RESULTS_DIR = PROJECT_ROOT / "eval" / "reports"
 
 import run_rag_eval as ev  # noqa: E402  复用加载/建库/归一化
 
@@ -76,7 +76,7 @@ def main():
         reports = sorted(RESULTS_DIR.glob("eval_*.json"),
                          key=lambda p: p.stat().st_mtime)
         if not reports:
-            raise SystemExit("❌ eval_results/ 为空，先跑 tools/run_rag_eval.py")
+            raise SystemExit("❌ eval/reports/ 为空，先跑 eval/run_rag_eval.py")
         report_path = reports[-1]
     report = json.loads(report_path.read_text(encoding="utf-8"))
     print(f"📄 分析报告: {report_path.name}")

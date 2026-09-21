@@ -19,7 +19,7 @@ from my_financial_assistant.core.rag.document_process_pipeline import (
 )
 
 PDF_PATH = "大成恒生指数LOF招募书.PDF"
-CACHE_TXT = Path("data/parsed_cache/大成恒生指数LOF招募书.txt")
+CACHE_TXT = Path("eval/corpus/大成恒生指数LOF招募书.txt")
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("smoke")

@@ -2,15 +2,15 @@
 """
 parse_cache.py — 开发调试工具（非入库依赖，RAG pipeline 不经过本脚本）。
 
-解析 PDF 并缓存清洗后的文本到 data/parsed_cache/，供切块调试/评测反复使用，
+解析 PDF 并缓存清洗后的文本到 eval/corpus/，供切块调试/评测反复使用，
 避免每次迭代都重跑 docling（每份招募书约 2 分钟）。缓存文本同时作为
 评测体系的标准语料：出题、标注金标准、入库都用同一份文本，结果才可复现。
 
 用法（在项目根目录运行）：
-    .financial_assistant/Scripts/python.exe tools/parse_cache.py "A股ETF建信招募书.PDF"
-    .financial_assistant/Scripts/python.exe tools/parse_cache.py 文件1.PDF 文件2.PDF
+    .financial_assistant/Scripts/python.exe eval/parse_cache.py "A股ETF建信招募书.PDF"
+    .financial_assistant/Scripts/python.exe eval/parse_cache.py 文件1.PDF 文件2.PDF
 
-缓存位置：data/parsed_cache/<文件名>.txt（已做 join_broken_paragraphs + collapse_cjk_spaces，
+缓存位置：eval/corpus/<文件名>.txt（已做 join_broken_paragraphs + collapse_cjk_spaces，
 与 inspect_chunks.py / 入库 pipeline 口径一致）。已存在的缓存直接跳过，--force 可重解析。
 """
 
@@ -23,7 +23,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent  # tools/ 的上一级
-CACHE_DIR = PROJECT_ROOT / "data" / "parsed_cache"
+CACHE_DIR = PROJECT_ROOT / "eval" / "corpus"
 sys.path.insert(0, str(PROJECT_ROOT))
 
 

@@ -36,9 +36,8 @@ data/qdrant/
 # BM25 索引（可由入库流程重建）
 data/bm25_index.pkl
 
-# 评测断点续跑临时文件
-eval_results/.progress_*
-eval_results/hybrid_run.log
+# 评测运行产物（可再生，不入库；结论以 docs/rag_iteration_roadmap.md 为准）
+eval/reports/
 
 # CUDA wheel 本地下载缓存（回退保险，体积 1.8GB，不入库）
 downloads/

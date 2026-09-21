@@ -4,14 +4,14 @@ build_eval_set.py — 评测集构建脚本（一次性 + 可重复执行）
 
 做四件事：
 1. 应用人工核对出的答案修正（gold-025 截断、dcyx-006 边界档位错误）
-2. 给每题补 doc_id（按 id 前缀绑定到招募书，与 data/parsed_cache/ 文件名对齐）
+2. 给每题补 doc_id（按 id 前缀绑定到招募书，与 eval/corpus/ 文件名对齐）
 3. 自动为每题生成 evidence：从 expected_answer 中提取在原文里【逐字出现】的
    最长片段（经 NFKC + 去空白归一化后匹配），作为检索命中判定的金标准锚点；
    匹配不到的题目标记 needs_manual_evidence，需人工补锚点
-4. 以规范文件名输出 JSON 到 eval_questions/
+4. 以规范文件名输出 JSON 到 eval/questions/
 
 用法：
-    .financial_assistant/Scripts/python.exe tools/build_eval_set.py
+    .financial_assistant/Scripts/python.exe eval/build_eval_set.py
 """
 
 import json
@@ -24,8 +24,8 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CACHE_DIR = PROJECT_ROOT / "data" / "parsed_cache"
-EVAL_DIR = PROJECT_ROOT / "eval_questions"
+CACHE_DIR = PROJECT_ROOT / "eval" / "corpus"
+EVAL_DIR = PROJECT_ROOT / "eval" / "questions"
 
 # id 前缀 → (doc_id, 输出文件名)
 DOC_MAP = {
@@ -99,10 +99,10 @@ def main() -> None:
     for prefix, (doc_id, _) in DOC_MAP.items():
         p = CACHE_DIR / f"{doc_id}.txt"
         if not p.exists():
-            raise SystemExit(f"❌ 缺少缓存文本: {p}（先跑 tools/parse_cache.py）")
+            raise SystemExit(f"❌ 缺少缓存文本: {p}（先跑 eval/parse_cache.py）")
         docs[prefix] = normalize(p.read_text(encoding="utf-8"))
 
-    src_files = sorted(EVAL_DIR.glob("*.txt"))
+    src_files = sorted(EVAL_DIR.rglob("*.txt"))   # raw/ 子目录里的手稿也认
     if not src_files:
         raise SystemExit(f"❌ {EVAL_DIR} 下没有源文件")
 

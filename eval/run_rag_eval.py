@@ -11,15 +11,15 @@ run_rag_eval.py — RAG 检索评测执行器（基线：纯向量检索）
             （复用 my_financial_assistant.core.rag.retriever.HybridRetriever，
              BM25 用纯内存实例，不碰生产 bm25_index.pkl）
 
-全程进程内完成，不需要启动 Qdrant docker；语料用 data/parsed_cache/
+全程进程内完成，不需要启动 Qdrant docker；语料用 eval/corpus/
 里的缓存文本（与评测集 doc_id 对齐），不重复跑 docling。
 
 用法（在项目根目录运行）：
-    .financial_assistant/Scripts/python.exe tools/run_rag_eval.py
-    .financial_assistant/Scripts/python.exe tools/run_rag_eval.py --mode hybrid --tag hybrid
-    .financial_assistant/Scripts/python.exe tools/run_rag_eval.py --chunk-size 800 --tag cs800
+    .financial_assistant/Scripts/python.exe eval/run_rag_eval.py
+    .financial_assistant/Scripts/python.exe eval/run_rag_eval.py --mode hybrid --tag hybrid
+    .financial_assistant/Scripts/python.exe eval/run_rag_eval.py --chunk-size 800 --tag cs800
 
-报告同时打印到控制台并写入 eval_results/eval_<时间戳>_<tag>.json，
+报告同时打印到控制台并写入 eval/reports/eval_<时间戳>_<tag>.json，
 同一参数多次运行结果可复现（语料、切块、模型全部固定）。
 """
 
@@ -44,9 +44,9 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
-CACHE_DIR = PROJECT_ROOT / "data" / "parsed_cache"
-EVAL_DIR = PROJECT_ROOT / "eval_questions"
-RESULTS_DIR = PROJECT_ROOT / "eval_results"
+CACHE_DIR = PROJECT_ROOT / "eval" / "corpus"
+EVAL_DIR = PROJECT_ROOT / "eval" / "questions"
+RESULTS_DIR = PROJECT_ROOT / "eval" / "reports"
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def normalize(s: str) -> str:
 def load_questions() -> list:
     files = sorted(EVAL_DIR.glob("eval_*.json"))
     if not files:
-        raise SystemExit(f"❌ {EVAL_DIR} 下没有 eval_*.json，先跑 tools/build_eval_set.py")
+        raise SystemExit(f"❌ {EVAL_DIR} 下没有 eval_*.json，先跑 eval/build_eval_set.py")
     questions = []
     for f in files:
         questions.extend(json.loads(f.read_text(encoding="utf-8")))
@@ -99,7 +99,7 @@ def build_index(questions: list, chunk_size: int, chunk_overlap: int,
     for doc_id in doc_ids:
         p = CACHE_DIR / f"{doc_id}.txt"
         if not p.exists():
-            raise SystemExit(f"❌ 缺少语料缓存: {p}（先跑 tools/parse_cache.py）")
+            raise SystemExit(f"❌ 缺少语料缓存: {p}（先跑 eval/parse_cache.py）")
         text = p.read_text(encoding="utf-8")
         chunks = splitter.split(text, doc_id=doc_id)
         stats[doc_id] = len(chunks)

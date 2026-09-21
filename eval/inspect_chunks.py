@@ -3,10 +3,10 @@
 inspect_chunks.py — RAG 切块质量体检（逐块预览 + 关键指标总览）
 
 用法（在项目根目录运行）：
-    python tools/inspect_chunks.py docs/policy.txt
-    python tools/inspect_chunks.py docs/report.md --doc-id report_2024
-    python tools/inspect_chunks.py docs/whitepaper.pdf --chunk-size 1000
-    python tools/inspect_chunks.py docs/policy.txt --full        # 预览时显示完整块内容
+    python eval/inspect_chunks.py docs/policy.txt
+    python eval/inspect_chunks.py docs/report.md --doc-id report_2024
+    python eval/inspect_chunks.py docs/whitepaper.pdf --chunk-size 1000
+    python eval/inspect_chunks.py docs/policy.txt --full        # 预览时显示完整块内容
 
 特性：
 - 逐块预览：直观看到每个块的边界、长度、首行标题和特殊标记
