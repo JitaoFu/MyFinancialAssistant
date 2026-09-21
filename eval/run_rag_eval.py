@@ -125,11 +125,14 @@ def build_index(questions: list, chunk_size: int, chunk_overlap: int,
     return store, embedding, stats, config, doc_chunks
 
 
-def build_search_fn(mode: str, store, embedding, config, doc_chunks):
+def build_search_fn(mode: str, store, embedding, config, doc_chunks,
+                    rerank_max_length: int = 256):
     """按模式构造统一的检索函数 search_fn(query, k, doc_id=None) -> List[Dict]。
 
     doc_id 不为 None 时按文档过滤（--doc-filter 实验：模拟 agent 已知
     目标文档的生产场景，Qdrant/BM25 两侧都是原生过滤）。
+    rerank_max_length：reranker 输入截断长度，256 是 CPU 时代的提速妥协，
+    生产默认 512（--rerank-max-length 可对齐）。
     """
     if mode == "vector":
         def vector_search(query: str, k: int, doc_id: str = None):
@@ -156,7 +159,8 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
         # 仅两处为 CPU 评测提速的偏差，对排序质量影响很小：
         #   1. 候选封顶取 search_top_k(20)，与生产 final_top_k=5 时的
         #      候选量一致（生产 top_k=10 时才会放大到 40）；
-        #   2. rerank max_length=256（默认 512），耗时约降 4 倍。
+        #   2. rerank max_length 默认 256（生产 512），可用
+        #      --rerank-max-length 512 对齐生产口径。
         cand_cap = config.search_top_k
 
         def hybrid_search(query: str, k: int, doc_id: str = None):
@@ -175,7 +179,7 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
             if not cands:
                 return []
             reranked = reranker.rerank(query, [c["text"] for c in cands],
-                                       top_k=k, max_length=256)
+                                       top_k=k, max_length=rerank_max_length)
             out = []
             for item in reranked:
                 r = cands[item["index"]]
@@ -331,6 +335,9 @@ def main():
     ap.add_argument("--doc-filter", action="store_true",
                     help="按题目所属文档过滤检索（模拟 agent 已知目标文档的场景，"
                          "用于跨库撞车实验；注意这是 oracle 上限口径）")
+    ap.add_argument("--rerank-max-length", type=int, default=256,
+                    help="reranker 输入截断长度（默认 256=评测提速口径；"
+                         "512=生产口径，GPU 下建议对齐）")
     ap.add_argument("--no-save", action="store_true", help="不落盘报告")
     args = ap.parse_args()
 
@@ -353,7 +360,8 @@ def main():
           f"(耗时 {(datetime.now()-t0).seconds}s)", flush=True)
 
     t0 = datetime.now()
-    search_fn = build_search_fn(args.mode, store, embedding, config, doc_chunks)
+    search_fn = build_search_fn(args.mode, store, embedding, config, doc_chunks,
+                                rerank_max_length=args.rerank_max_length)
     print(f"🔧 检索器就绪 (耗时 {(datetime.now()-t0).seconds}s)", flush=True)
 
     RESULTS_DIR.mkdir(exist_ok=True)
@@ -375,6 +383,7 @@ def main():
                         "min_chunk_size": args.min_chunk_size,
                         "retriever": args.mode,
                         "doc_filter": args.doc_filter,
+                        "rerank_max_length": args.rerank_max_length,
                         "ks": ks},
              "chunk_stats": chunk_stats, **report},
             ensure_ascii=False, indent=2), encoding="utf-8")
