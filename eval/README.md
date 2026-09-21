@@ -10,7 +10,8 @@ eval/
 │   └── raw/                 题库原始手稿（未入库的附件文本）
 ├── corpus/                  语料缓存：4 份招募书 PDF 解析+清洗后的纯文本
 ├── reports/                 评测报告（gitignore 不入库，可再生；结论见 REPORT.md）
-├── run_rag_eval.py          ▶ 评测执行器（主入口）
+├── run_rag_eval.py          ▶ 检索评测执行器（Hit@K/MRR）
+├── run_answer_eval.py       ▶ 答案正确率评测（生成层，走真实 agent+LLM 裁判）
 ├── eval_failure_analysis.py 未命中题逐题归因
 ├── inspect_chunks.py        切块质量体检
 ├── parse_cache.py           PDF → corpus/ 缓存（PDF 变动后重跑）
