@@ -3,6 +3,25 @@ import os
 
 from dataclasses import dataclass
 
+# 本项目模型全部预下载到本地缓存，默认禁止 HuggingFace 联网检查——
+# 无代理环境下每次 HEAD 请求要 20s+ 超时并重试 5 次，会把模型加载卡死。
+# 需要联网下载新模型时，运行前显式设 HF_HUB_OFFLINE=0 覆盖。
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+
+def _default_device() -> str:
+    """自动选择计算设备：有可用 CUDA GPU 用 cuda，否则回退 cpu。
+
+    环境变量 EMBEDDING_DEVICE / RERANKER_DEVICE 仍可覆盖本默认值，
+    例如强制 CPU：EMBEDDING_DEVICE=cpu。
+    """
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
+
 
 @dataclass
 class RAGConfig:
@@ -19,7 +38,7 @@ class RAGConfig:
     embedding_model: str = os.getenv(
         "EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5"
     )
-    embedding_device: str = os.getenv("EMBEDDING_DEVICE", "cpu")
+    embedding_device: str = os.getenv("EMBEDDING_DEVICE", _default_device())
 
     # ========== BM25 ==========
     bm25_index_path: str = os.getenv("BM25_INDEX_PATH", "./data/bm25_index.pkl")
@@ -28,10 +47,11 @@ class RAGConfig:
     reranker_model: str = os.getenv(
         "RERANKER_MODEL", "BAAI/bge-reranker-v2-m3"
     )
-    reranker_device: str = os.getenv("RERANKER_DEVICE", "cpu")
+    reranker_device: str = os.getenv("RERANKER_DEVICE", _default_device())
 
     # ========== Chunking ==========
-    chunk_size: int = int(os.getenv("CHUNK_SIZE", "600"))
+    # 评测扫描结论（docs/rag_iteration_roadmap.md）：hybrid 生产模式下 400 最优
+    chunk_size: int = int(os.getenv("CHUNK_SIZE", "400"))
     chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "120"))
     min_chunk_size: int = int(os.getenv("MIN_CHUNK_SIZE", "50"))
 

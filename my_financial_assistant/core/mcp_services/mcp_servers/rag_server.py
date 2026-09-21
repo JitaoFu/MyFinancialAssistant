@@ -165,7 +165,6 @@ class RAGBackend:
             {
                 "doc_id": r.get("doc_id", ""),
                 "title": r.get("title", ""),
-                "section_path": r.get("section_path", ""),
                 "text": r.get("text", ""),
                 "score": r.get("rerank_score", r.get("score")),
             }
@@ -361,12 +360,10 @@ def search(query: str, top_k: int = 5, doc_id: Optional[str] = None) -> str:
     lines = [f"共找到 {len(results)} 条相关片段:\n"]
     for i, r in enumerate(results, 1):
         source = r.get("title") or r.get("doc_id", "?")
-        section = r.get("section_path") or ""
-        section_str = f" · {section}" if section else ""
         score = r.get("score")
         score_str = f" (相关度 {score:.3f})" if isinstance(score, float) else ""
         lines.append(
-            f"[{i}] 来源: {source}{section_str}{score_str}\n"
+            f"[{i}] 来源: {source}{score_str}\n"
             f"{r.get('text', '').strip()}\n"
         )
     return "\n".join(lines)

@@ -134,7 +134,6 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
         return vector_search
 
     if mode == "hybrid":
-        from types import SimpleNamespace
         from my_financial_assistant.core.rag.bm25_store import get_bm25_store
         from my_financial_assistant.core.rag.retriever import HybridRetriever
         from my_financial_assistant.core.rag.reranker import Reranker
@@ -142,18 +141,10 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
         # 评测用纯内存 BM25，不碰生产 bm25_index.pkl
         config.bm25_index_path = None
         bm25 = get_bm25_store(index_path=None)
-        # BM25Store.index 需要带 doc_id/chunk_id/metadata 的块对象，
-        # 当前 splitter.Chunk 只有 content/meta → 适配器包一层
-        adapter_chunks = [
-            SimpleNamespace(
-                doc_id=doc_id, chunk_id=f"{doc_id}#{i}",
-                content=c.content, metadata={"doc_type": "prospectus"},
-            )
-            for doc_id, chunks in doc_chunks.items()
-            for i, c in enumerate(chunks)
-        ]
-        bm25.index(adapter_chunks)
-        logger.info(f"📥 BM25 索引完成: {len(adapter_chunks)} 块")
+        # Chunk 自带 doc_id/chunk_id/metadata（与向量点 payload 同格式），直接喂
+        all_chunks = [c for chunks in doc_chunks.values() for c in chunks]
+        bm25.index(all_chunks)
+        logger.info(f"📥 BM25 索引完成: {len(all_chunks)} 块")
 
         reranker = Reranker(model_name=config.reranker_model,
                             device=config.reranker_device)
@@ -323,8 +314,8 @@ def main():
     ap = argparse.ArgumentParser(description="RAG 检索评测执行器")
     ap.add_argument("--mode", choices=["vector", "hybrid"], default="vector",
                     help="vector=纯向量基线；hybrid=BM25+RRF+Reranker 混合检索")
-    ap.add_argument("--chunk-size", type=int, default=600,
-                    help="切块大小（默认 600，与 RAGConfig 生产口径一致）")
+    ap.add_argument("--chunk-size", type=int, default=None,
+                    help="切块大小（不传则读 RAGConfig.chunk_size，与生产口径一致）")
     ap.add_argument("--chunk-overlap", type=int, default=120)
     ap.add_argument("--min-chunk-size", type=int, default=50)
     ap.add_argument("--ks", default="1,3,5,10", help="Hit@K 的 K 值，逗号分隔")
@@ -336,6 +327,9 @@ def main():
                         format="%(levelname)s:%(name)s:%(message)s")
 
     ks = sorted({int(k) for k in args.ks.split(",")})
+    if args.chunk_size is None:
+        from my_financial_assistant.core.rag.config import RAGConfig
+        args.chunk_size = RAGConfig().chunk_size   # 与生产口径同源
     tag = args.tag or f"{args.mode}_cs{args.chunk_size}"
 
     questions = load_questions()

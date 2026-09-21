@@ -104,7 +104,6 @@ class VectorStore:
                 "text": p.payload.get("text", ""),
                 "title": p.payload.get("title", ""),
                 "doc_type": p.payload.get("doc_type", ""),
-                "section_path": p.payload.get("section_path", ""),
                 "score": float(p.score),
             }
             for p in result.points

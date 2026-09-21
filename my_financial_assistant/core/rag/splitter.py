@@ -14,6 +14,13 @@ splitter.py — 标题感知文档切分器（修复版）
    组块，绝不拦腰截断；超过 chunk_size 的大表按「行」切分，每个
    续表自动重复表头行，保证任何一块都能独立解读列含义。
    块间重叠（overlap）只在纯文本尾部之间传递，表格行绝不跨块复制。
+5. 页眉噪声过滤：docling 会把 PDF 每页的网址页眉（## 网址： www.xxx.com）
+   和页码（## 12）提升为 Markdown 标题；一旦钉回会污染后续所有块。
+   这类"标题外形、内容为零信息"的行在分段前整行丢弃。
+6. 上下文前缀（Contextual Retrieval）：分段时维护标题层级栈，
+   每块头部拼【文档名 > 祖先章节】前缀，给机构名录类"正文零语义钩"
+   的块补上文档/章节身份；Chunk 同步携带 doc_id/chunk_id/metadata，
+   与 pipeline / BM25Store 的入库契约对齐。
 """
 
 import re
@@ -47,6 +54,20 @@ _NUM_HEADING_RE = re.compile(r"^\d+[\.、．]\s*\S.*")
 
 _HEADING_MAX_LEN = 40          # 超过此长度的行不视为标题
 _BODY_END_CHARS = "。，；,;：:！!？?"  # 以这些字符结尾的数字行视为正文而非标题
+
+# 页眉/页脚噪声行（标题外形、零信息内容）：## 网址： www.xxx.com / ## 12
+# 正文里机构名录的网址行不是整行标题形态，不会被误伤。
+# 注意 docling 有时把网址页眉折成两行（## 网址： + ## fund.xxx.com），
+# 因此裸"网址："标题和"整行只是一个域名"的标题同样算噪声。
+_NOISE_LINE_RE = re.compile(
+    r"^#{1,6}\s*(?:"
+    r"[（(]?\s*\d{1,4}\s*[）)]?\s*"                           # 纯页码（含"## （ 57"折行残片）
+    r"|(?:网址|网站|邮箱|电子邮箱)\s*[:：]?\s*"               # 裸"网址："（折行残留）
+    r"|(?:网址|网站|邮箱|电子邮箱)?\s*[:：]?\s*(?:https?://|www\.)\S*"  # 网址页眉
+    r"|[\w.-]+\.(?:com|cn|net|org|gov|edu)(?:\.[a-z]{2})?(?:/\S*)?"     # 整行域名
+    r"|[\W_]{0,2}"            # 残片标题（如 docling 折行留下的"## （"）：不足 2 个有效字符
+    r")\s*$"
+)
 
 # Markdown 表格分隔行：|---|---| 或 docling 风格的 |------（可无闭合竖线）
 _TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]+\|?\s*$")
@@ -82,8 +103,23 @@ def _normalize_line(line: str) -> str:
 
 @dataclass
 class Chunk:
+    """切分结果块。
+
+    content   : 块文本（含上下文前缀 + 钉回标题），给 embedding/BM25/LLM 看
+    doc_id    : 所属文档 ID
+    chunk_id  : 块级唯一 ID，格式 "{doc_id}#{序号}"
+    metadata  : 结构化字段（doc_type/title/source_name 等），不参与语义匹配，
+                供 Qdrant payload 过滤、BM25 doc_type 过滤、来源标注使用
+    """
     content: str
-    meta: dict = field(default_factory=dict)
+    doc_id: str = ""
+    chunk_id: str = ""
+    metadata: dict = field(default_factory=dict)
+
+    @property
+    def meta(self) -> dict:
+        """兼容旧字段名。"""
+        return self.metadata
 
 
 class TextSplitter:
@@ -131,23 +167,72 @@ class TextSplitter:
         return False
 
     # ------------------------------------------------------------------
-    # 阶段一：按标题把全文切成 [(heading, body_lines), ...] 段落序列
-    # heading 为 None 表示文档开头无标题的前导正文
+    # 标题层级推断：数字越小层级越高。docling 输出里 MD 的 # 数不可靠
+    # （常常通篇 ##），中文公文按 第X部分/章 < 第X节/一、 < （一） < 1. 分级
     # ------------------------------------------------------------------
-    def _segment(self, lines: List[str]) -> List[Tuple[Optional[str], List[str]]]:
-        segments: List[Tuple[Optional[str], List[str]]] = []
+    _CN_PART_RE = re.compile(r"^第[一二三四五六七八九十百千0-9]+(?:部分|篇|章)")
+    _CN_SECTION_RE = re.compile(r"^第[一二三四五六七八九十百千0-9]+节")
+
+    @staticmethod
+    def _heading_level(line: str) -> int:
+        text = re.sub(r"^#{1,6}\s*", "", line.strip())
+        if TextSplitter._CN_PART_RE.match(text):
+            return 1
+        if TextSplitter._CN_SECTION_RE.match(text):
+            return 2
+        if re.match(r"^[一二三四五六七八九十]+、", text):
+            return 2
+        if re.match(r"^[（(][一二三四五六七八九十]+[）)]", text):
+            return 3
+        if re.match(r"^\d+[\.、．]", text):
+            return 4
+        return 3      # 无法归类的标题按三级处理
+
+    @staticmethod
+    def _format_context_prefix(doc_name: str, path: List[str]) -> str:
+        """拼上下文前缀：【文档名 > 一级标题 > 二级标题】，控制在一行短文本。
+
+        这是 Contextual Retrieval 的做法：给每个块补上文档/章节身份，
+        让 embedding 和 BM25 能匹配到"机构名录"这类正文零语义钩的块。
+        """
+        def clean(h: str) -> str:
+            h = re.sub(r"^#{1,6}\s*", "", h).strip()
+            return _MULTI_SPACE_RE.sub(" ", h)
+
+        parts = ([doc_name] if doc_name else []) + [clean(h) for h in path]
+        if not parts:
+            return ""
+        prefix = "【" + " > ".join(parts) + "】"
+        if len(prefix) > 60 and len(parts) > 2:     # 过长则省略中间层级
+            prefix = f"【{parts[0]} > … > {parts[-1]}】"
+        return prefix
+
+    # ------------------------------------------------------------------
+    # 阶段一：按标题把全文切成 [(heading, body_lines, ancestor_path), ...]
+    # heading 为 None 表示文档开头无标题的前导正文；
+    # ancestor_path 为该段所属标题的祖先链（不含自身），供上下文前缀使用
+    # ------------------------------------------------------------------
+    def _segment(self, lines: List[str]) -> List[Tuple[Optional[str], List[str], List[str]]]:
+        segments: List[Tuple[Optional[str], List[str], List[str]]] = []
         cur_heading: Optional[str] = None
         cur_body: List[str] = []
+        cur_path: List[str] = []
+        stack: List[Tuple[int, str]] = []   # (层级, 标题文本) 祖先栈
 
         for raw in lines:
             line = raw.rstrip()
             if self._is_heading(line):
                 # 遇到新标题：收束上一段
-                segments.append((cur_heading, cur_body))
+                segments.append((cur_heading, cur_body, cur_path))
+                lvl = self._heading_level(line)
+                while stack and stack[-1][0] >= lvl:
+                    stack.pop()
+                cur_path = [t for _, t in stack]     # 祖先不含自身
+                stack.append((lvl, line))
                 cur_heading, cur_body = line, []
             else:
                 cur_body.append(line)
-        segments.append((cur_heading, cur_body))
+        segments.append((cur_heading, cur_body, cur_path))
 
         # 丢弃最前面的空段（文档以标题开头时产生）
         if segments and segments[0][0] is None and not "".join(segments[0][1]).strip():
@@ -321,23 +406,39 @@ class TextSplitter:
     # ------------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------------
-    def split(self, text: str, doc_id: str = "") -> List[Chunk]:
+    def split(self, text: str, doc_id: str = "",
+              metadata: Optional[dict] = None) -> List[Chunk]:
+        """切分入口。
+
+        text     : 文档全文
+        doc_id   : 文档 ID（用于日志、chunk_id、上下文前缀的兜底名字）
+        metadata : 调用方传入的结构化字段（doc_type/title/source_name 等），
+                   原样透传到每个 Chunk.metadata，不参与切分逻辑
+        """
         if not text or not text.strip():
             return []
 
+        base_meta = dict(metadata or {})
+        # 上下文前缀里的文档名：优先用给人看的 title，兜底 doc_id
+        doc_name = base_meta.get("title") or doc_id
+
         lines = [_normalize_line(l) for l in text.splitlines()]
+        # 页眉/页码噪声整行丢弃（## 网址：... / ## 12 / ## （），避免被判为标题钉回污染
+        before = len(lines)
+        lines = [l for l in lines if not _NOISE_LINE_RE.match(l.strip())]
+        if (dropped := before - len(lines)) > 0:
+            logger.info(f"[{doc_id}] 丢弃页眉/页码噪声行 {dropped} 行")
         segments = self._segment(lines)
 
         chunks: List[Chunk] = []
         pending_orphans: List[str] = []  # 连续出现的孤儿标题（如“附件：\n一、xxx”）
 
-        for idx, (heading, body_lines) in enumerate(segments):
+        for idx, (heading, body_lines, path) in enumerate(segments):
             pieces = self._chunk_body(heading, body_lines)
 
             if not pieces:
                 # 该段只有标题没有正文 → 孤儿标题，暂存等待归属下一段
                 if heading:
-                    pending_orphans = pending_orphans or []
                     pending_orphans.append(heading)
                     logger.info(
                         f"[{doc_id}] 检测到孤儿标题（暂存待前移）: {heading!r}"
@@ -365,8 +466,11 @@ class TextSplitter:
                 )
                 pending_orphans = []
 
+            # 上下文前缀：【文档名 > 祖先章节】，补文档/章节身份（Contextual Retrieval）
+            prefix = self._format_context_prefix(doc_name, path)
             for p in pieces:
-                chunks.append(Chunk(content=p, meta={}))
+                content = f"{prefix}\n{p}" if prefix else p
+                chunks.append(Chunk(content=content, metadata=dict(base_meta)))
 
 
         # 文档末尾的孤儿标题：生成独立占位块，信息不丢失
@@ -375,7 +479,8 @@ class TextSplitter:
             logger.warning(
                 f"[{doc_id}] 文档末尾孤儿标题，生成独立占位块: {content!r}"
             )
-            chunks.append(Chunk(content=content, meta={"orphan_heading": True}))
+            chunks.append(Chunk(content=content,
+                                metadata={**base_meta, "orphan_heading": True}))
 
         # 阶段三：碎块向前合并（安全网）
         merged_chunks: List[Chunk] = []
@@ -399,6 +504,11 @@ class TextSplitter:
                     f"[{doc_id}] 安全网触发：剥离块 #{i} 尾部标题 {last_line!r}"
                 )
                 c.content = c.content[: c.content.rfind(last_line)].rstrip()
+
+        # 统一赋 doc_id / chunk_id（等合并结束、序号稳定后再生成）
+        for i, c in enumerate(merged_chunks):
+            c.doc_id = doc_id
+            c.chunk_id = f"{doc_id}#{i}"
 
         logger.info(f"[{doc_id}] 切分完成，共 {len(merged_chunks)} 块")
         return merged_chunks

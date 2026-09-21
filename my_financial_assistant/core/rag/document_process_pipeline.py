@@ -7,7 +7,9 @@ from datetime import datetime
 from typing import Optional
 
 from qdrant_client.models import PointStruct
-from .cleaner import clean_document, looks_like_ppt
+from .cleaner import (
+    clean_document, looks_like_ppt, join_broken_paragraphs, collapse_cjk_spaces,
+)
 from .config import RAGConfig
 from .parser import DocumentParser
 from .splitter import TextSplitter
@@ -30,7 +32,8 @@ class DocumentProcessPipeline:
 
     def __init__(self, config: Optional[RAGConfig] = None):
         self.config = config or RAGConfig()
-        self.parser = DocumentParser()
+        # 必须传入本地模型路径，否则 docling 初始化时联网下载模型，无代理环境会卡死
+        self.parser = DocumentParser(model_path=self.config.docling_model_path)
         self.splitter = TextSplitter(chunk_size=self.config.chunk_size, chunk_overlap=self.config.chunk_overlap)
         self.embedding_model = get_embedding_model(self.config)
         # 校验维度一致性，避免 Qdrant 建错维度

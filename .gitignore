@@ -39,3 +39,6 @@ data/bm25_index.pkl
 # 评测断点续跑临时文件
 eval_results/.progress_*
 eval_results/hybrid_run.log
+
+# CUDA wheel 本地下载缓存（回退保险，体积 1.8GB，不入库）
+downloads/
