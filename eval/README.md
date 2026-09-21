@@ -9,7 +9,7 @@ eval/
 │   ├── eval_*.json          每题带 doc_id / 题型 / 难度 / evidence 答案锚点
 │   └── raw/                 题库原始手稿（未入库的附件文本）
 ├── corpus/                  语料缓存：4 份招募书 PDF 解析+清洗后的纯文本
-├── reports/                 评测报告（gitignore 不入库，可再生；结论见 docs/roadmap）
+├── reports/                 评测报告（gitignore 不入库，可再生；结论见 REPORT.md）
 ├── run_rag_eval.py          ▶ 评测执行器（主入口）
 ├── eval_failure_analysis.py 未命中题逐题归因
 ├── inspect_chunks.py        切块质量体检
@@ -35,6 +35,7 @@ eval/
 
 ## 关键结论在哪看
 
-`docs/rag_iteration_roadmap.md` —— 当前最佳成绩、各实验对比、未命中题归因、
-下一步计划，全部以它为准。reports/ 里的 json 是原始运行记录，可随时用上面的
-命令重新生成，不入库。
+**[REPORT.md](REPORT.md)** —— 最终评测成绩、方法、未命中分析，一眼看结果就看它。
+迭代过程（实验对比、假设证伪记录）和后续计划在
+[../docs/rag_iteration_roadmap.md](../docs/rag_iteration_roadmap.md)。
+reports/ 里的 json 是原始运行记录，可随时用上面的命令重新生成，不入库。

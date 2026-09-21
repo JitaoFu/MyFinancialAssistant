@@ -1,27 +1,7 @@
 # RAG 模块优化路线图
 
-> 这份文件是 RAG 优化的**唯一权威记录**：当前成绩、实验细节、下一步计划都在这。
-> 原始评测报告不入库（可再生），跑法见文末"复现命令"。
-
-## 📌 30 秒版
-
-**现状**：检索模块迭代完成，100 题评测下 hybrid 检索 Hit@1=73%、Hit@10=94%，
-入库链路已端到端跑通，随时可以接 MCP → agent。
-
-| | 最初基线（纯向量） | 最初基线（混合检索） | **当前最佳** |
-|---|---|---|---|
-| Hit@1（第 1 名就命中） | 44% | 62% | **73%** |
-| Hit@5 | 77% | 87% | **89%** |
-| Hit@10 | 85% | 94% | **94%** |
-| MRR（排名质量） | 0.5614 | 0.7317 | **0.8072** |
-| 命中且属正确文档 | — | 77/94 | **88/94** |
-
-**涨分三板斧**（都有实验数据支撑，见"实验记录"）：
-① 混合检索（BM25+向量+重排序）→ Hit@1 +18；
-② chunk_size 400 + 页眉噪声过滤 → Hit@1 +5；
-③ 上下文前缀【文档名 > 章节】→ Hit@1 +6、正确文档率 79→88。
-
-**下一步**：接 MCP server → 接 agent（主线终点）；剩余 6 道未命中题的优化见 P0。
+> 这份文件记录 RAG 优化的**迭代过程与后续计划（Backlog）**。
+> 👉 最终评测成绩与结论看 [eval/REPORT.md](../eval/REPORT.md)；工具用法见 [eval/README.md](../eval/README.md)。
 
 ## 📖 名词解释
 
@@ -124,18 +104,4 @@ bge-small-zh-v1.5 最大输入 512 token 被截断。默认 CHUNK_SIZE 已改为
 
 ## 复现命令
 
-```bash
-# 语料缓存（PDF 变动后 --force 重跑）
-.financial_assistant/Scripts/python.exe eval/parse_cache.py "A股ETF建信招募书.PDF"
-
-# 切块体检
-.financial_assistant/Scripts/python.exe eval/inspect_chunks.py "eval/corpus/A股ETF建信招募书.txt" --chunk-size 400
-
-# 检索评测（GPU 下 vector ≈20s / hybrid ≈40s；断点续跑——被杀后直接重跑同一条命令）
-# 设备无需手动指定：config.py 自动检测 CUDA，强制 CPU 用 EMBEDDING_DEVICE=cpu 前缀
-.financial_assistant/Scripts/python.exe eval/run_rag_eval.py --mode vector --tag xxx
-.financial_assistant/Scripts/python.exe eval/run_rag_eval.py --mode hybrid --tag xxx
-
-# 失败归因（默认取 eval/reports/ 里最新报告）
-.financial_assistant/Scripts/python.exe eval/eval_failure_analysis.py --chunk-size 400
-```
+见 [eval/REPORT.md](../eval/REPORT.md) 的「复现」一节（单一出处，避免两处不同步）。

@@ -10,3 +10,8 @@
 ``` python
 pip install openai
 ```
+
+### RAG 模块（检索增强）
+- **最终评测成绩与结论**：[eval/REPORT.md](eval/REPORT.md)
+- 迭代过程与后续计划：[docs/rag_iteration_roadmap.md](docs/rag_iteration_roadmap.md)
+- 评测工具用法：[eval/README.md](eval/README.md)
