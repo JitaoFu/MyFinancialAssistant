@@ -36,6 +36,7 @@ DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的�
 【工具使用规则】
 - 涉及具体数字（股价、PE、营收等）→ 必须调用工具，不要凭记忆回答
 - 涉及本地文档内容（基金招募书、政策文件等用户上传的资料）→ 优先用 knowledge_helper_search 检索本地知识库，查不到再考虑联网搜索
+- 问题明确指向某份文档时（如"XX基金的…"）→ 先 knowledge_helper_list_documents 拿到该文档的 doc_id，再用 knowledge_helper_search 的 doc_id 参数限定在本文档内检索，避免同模板文档互相干扰
 - 基础金融概念（PE/PB/ROE/MACD等）→ 直接回答，不需要工具
 - 一次能查到的不要分多次查
 

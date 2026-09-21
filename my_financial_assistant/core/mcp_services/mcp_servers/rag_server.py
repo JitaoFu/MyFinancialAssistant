@@ -298,15 +298,22 @@ def get_ingest_status(doc_id: str) -> str:
 
 @mcp.tool
 def list_documents() -> str:
-    """列出知识库中所有已入库文档（doc_id、标题、chunk 数、入库时间）。"""
+    """列出知识库中所有已入库文档（doc_id、标题、文件名、chunk 数、入库时间）。
+
+    文件名（source_name）随标题一起返回：文档内标题可能是管理人名等
+    区分度不高的文本（同管理人有多份文档时会撞名），文件名通常能区分。
+    """
     docs = get_backend().list_all()
     if not docs:
         return "知识库为空，可先用 upload_document 上传文档。"
 
     lines = [f"共 {len(docs)} 份文档:"]
     for d in docs:
+        title = d.get("title") or "(无标题)"
+        src = d.get("source_name", "")
+        src_note = f"（文件: {src}）" if src and src != title else ""
         lines.append(
-            f"- [{d['doc_id']}] {d.get('title', '(无标题)')} | "
+            f"- [{d['doc_id']}] {title}{src_note} | "
             f"{d.get('chunk_count', '?')} chunks | "
             f"入库于 {d.get('ingested_at', '?')}"
         )

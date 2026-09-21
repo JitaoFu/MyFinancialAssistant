@@ -126,11 +126,15 @@ def build_index(questions: list, chunk_size: int, chunk_overlap: int,
 
 
 def build_search_fn(mode: str, store, embedding, config, doc_chunks):
-    """按模式构造统一的检索函数 search_fn(query, k) -> List[Dict]。"""
+    """按模式构造统一的检索函数 search_fn(query, k, doc_id=None) -> List[Dict]。
+
+    doc_id 不为 None 时按文档过滤（--doc-filter 实验：模拟 agent 已知
+    目标文档的生产场景，Qdrant/BM25 两侧都是原生过滤）。
+    """
     if mode == "vector":
-        def vector_search(query: str, k: int):
+        def vector_search(query: str, k: int, doc_id: str = None):
             qvec = embedding.encode([query])[0].tolist()
-            return store.search(query_vector=qvec, limit=k)
+            return store.search(query_vector=qvec, limit=k, doc_id=doc_id)
         return vector_search
 
     if mode == "hybrid":
@@ -155,10 +159,11 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
         #   2. rerank max_length=256（默认 512），耗时约降 4 倍。
         cand_cap = config.search_top_k
 
-        def hybrid_search(query: str, k: int):
+        def hybrid_search(query: str, k: int, doc_id: str = None):
             qvec = embedding.encode([query])[0].tolist()
-            vres = store.search(query_vector=qvec, limit=config.search_top_k)
-            bres = bm25.search(query, limit=config.search_top_k)
+            vres = store.search(query_vector=qvec, limit=config.search_top_k,
+                                doc_id=doc_id)
+            bres = bm25.search(query, limit=config.search_top_k, doc_id=doc_id)
             fused = HybridRetriever._rrf_fuse(vres, bres)
             seen, cands = set(), []
             for r in fused:
@@ -185,11 +190,13 @@ def build_search_fn(mode: str, store, embedding, config, doc_chunks):
 
 
 def evaluate(search_fn, questions: list, ks: list,
-             progress_path: Optional[Path] = None) -> dict:
+             progress_path: Optional[Path] = None,
+             doc_filter: bool = False) -> dict:
     """逐题检索并判定命中，返回指标与逐题明细。
 
     断点续跑：progress_path 存在时先加载已完成题目，逐题追加写入；
     reranker 在 CPU 上较慢（hybrid 全程约 8 分钟），中途被杀可原地续跑。
+    doc_filter=True 时把题目所属 doc_id 传给检索函数（跨库撞车实验）。
     """
     max_k = max(ks)
     details: list = []
@@ -210,7 +217,8 @@ def evaluate(search_fn, questions: list, ks: list,
             if q["id"] in done_ids:
                 continue
             tq = datetime.now()
-            hits = search_fn(q["question"], max_k)
+            hits = search_fn(q["question"], max_k,
+                             doc_id=q["doc_id"] if doc_filter else None)
 
             first_rank, hit_doc_ok = None, False
             for rank, h in enumerate(hits, 1):
@@ -320,6 +328,9 @@ def main():
     ap.add_argument("--min-chunk-size", type=int, default=50)
     ap.add_argument("--ks", default="1,3,5,10", help="Hit@K 的 K 值，逗号分隔")
     ap.add_argument("--tag", default="", help="本次运行的标签（写入报告文件名）")
+    ap.add_argument("--doc-filter", action="store_true",
+                    help="按题目所属文档过滤检索（模拟 agent 已知目标文档的场景，"
+                         "用于跨库撞车实验；注意这是 oracle 上限口径）")
     ap.add_argument("--no-save", action="store_true", help="不落盘报告")
     args = ap.parse_args()
 
@@ -347,7 +358,8 @@ def main():
 
     RESULTS_DIR.mkdir(exist_ok=True)
     progress_path = RESULTS_DIR / f".progress_{tag}.jsonl"
-    report = evaluate(search_fn, questions, ks, progress_path=progress_path)
+    report = evaluate(search_fn, questions, ks, progress_path=progress_path,
+                      doc_filter=args.doc_filter)
     if progress_path.exists():
         progress_path.unlink()          # 跑完即清，留下次干净起点
     print_report(report, ks, tag, chunk_stats, args.chunk_size,
@@ -362,6 +374,7 @@ def main():
                         "chunk_overlap": args.chunk_overlap,
                         "min_chunk_size": args.min_chunk_size,
                         "retriever": args.mode,
+                        "doc_filter": args.doc_filter,
                         "ks": ks},
              "chunk_stats": chunk_stats, **report},
             ensure_ascii=False, indent=2), encoding="utf-8")

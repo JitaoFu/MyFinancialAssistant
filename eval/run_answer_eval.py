@@ -117,7 +117,9 @@ async def main():
 
     # 只挂知识库：隔离 RAG 管线的贡献（单服务器挂载时工具名无前缀，prompt 同步替换）
     kb_config = {"mcpServers": {"knowledge_helper": FULL_CONFIG["mcpServers"]["knowledge_helper"]}}
-    eval_prompt = DEFAULT_SYSTEM_PROMPT.replace("knowledge_helper_search", "search")
+    eval_prompt = (DEFAULT_SYSTEM_PROMPT
+                   .replace("knowledge_helper_search", "search")
+                   .replace("knowledge_helper_list_documents", "list_documents"))
 
     llm = LLMCore()
     client = Client(kb_config, init_timeout=180)
