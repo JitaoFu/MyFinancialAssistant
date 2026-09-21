@@ -35,11 +35,12 @@
 ### P2 — 工程债（不堵路，但要还）
 - **pipeline 解析无缓存**：`process()` 每次全量跑 docling（大 PDF 数分钟），同文档重复入库应跳过解析
 - `tests/mcp_tools/web_search/test_search.py` 收集报 fastmcp ToolError（fastmcp 版本不兼容，与 RAG 无关，动 MCP 时顺手修）
+- **rag_server 连续多份入库时会话崩断**（2026-09-21 发现）：批量 upload 后 docling 重负载期间，代理层把会话拆了（ClosedResourceError，重试不恢复）；单份入库+轮询、纯检索均正常。疑似 fastmcp keepalive vs 事件循环 GIL 饥饿，根因待查。当前缓解：批量正式入库走 `tools/ingest_kb.py --direct`（直连 pipeline），MCP 的 upload_document 仅用于单份演示；agent 侧工具调用自带重试
 
 ### P3 — 主线里程碑
-- RAG 接入 MCP server → 接入 agent（**主线终点**）
+- ~~RAG 接入 MCP server → 接入 agent~~ ✅ 2026-09-21 完成（`knowledge_helper_*` 五工具挂载，端到端冒烟通过）
 - 接 LLM 后加"答案正确率"评测（现在只评检索命中率）
-- 四份招募书正式入库回归
+- ~~四份招募书正式入库回归~~ ✅ 2026-09-21 完成（1486 块，新进程可见，抽样 6/8 锚点命中）
 
 ## 🧪 实验记录（细节全在这，面试可查）
 
