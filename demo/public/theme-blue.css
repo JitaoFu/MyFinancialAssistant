@@ -1,0 +1,172 @@
+/* ══════════════════════════════════════════════════════════
+   金析 · 主题「黑蓝」v4
+   设计要点：
+   - 黑底 + 大面积蓝色渐变拼色，主蓝 #38BDF8（亮青蓝，与黑底强对比）
+   - 深色模式层次靠底色阶梯，不用卡片边框（回复、步骤全部去卡片化）
+   - 字体分主次：回复正文 = 无衬线；处理过程/工具调用 = 等宽弱化
+   启用方式：demo/.chainlit/config.toml 里把 custom_css 改成
+             "/public/theme-blue.css"
+   ══════════════════════════════════════════════════════════ */
+/* ── 层次阶梯（向蓝色相偏移，逐级提亮） ── */
+html.dark {
+  --background: 223 29% 6%;          /* #0B0E14 近黑微蓝 */
+  --foreground: 210 40% 96%;         /* #F1F5F9 主文字，提亮保证可读 */
+  --card: 220 36% 13%;               /* #141D2C */
+  --card-foreground: 210 40% 96%;
+  --popover: 219 38% 16%;
+  --popover-foreground: 210 40% 96%;
+  --primary: 199 89% 60%;            /* #38BDF8 主蓝：交互/选中/链接 */
+  --primary-foreground: 222 50% 8%;
+  --secondary: 220 32% 17%;
+  --secondary-foreground: 214 25% 76%; /* 次要文字同步提亮 */
+  --muted: 220 30% 15%;
+  --muted-foreground: 214 25% 76%;
+  --accent: 217 60% 24%;
+  --accent-foreground: 199 89% 62%;
+  --border: 217 33% 17%;
+  --input: 220 32% 17%;
+  --ring: 199 89% 60%;
+}
+body {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+}
+/* ── 背景：黑 → 深蓝的渐变拼色 + 两束青蓝辉光，蓝色有面积、有亮度 ── */
+html.dark #root {
+  background:
+          radial-gradient(ellipse 60% 45% at 85% -8%, hsl(199 89% 60% / 0.22), transparent),
+          radial-gradient(ellipse 50% 40% at 0% 108%, hsl(217 91% 60% / 0.14), transparent),
+          linear-gradient(155deg, #0B0E14 0%, #0B0E14 42%, #0D1B30 72%, #10264A 100%);
+}
+/* 顶栏：融入背景渐变，底部一道青蓝辉光 */
+header {
+  background: linear-gradient(90deg, rgba(11,14,20,0.9), rgba(16,38,74,0.75)) !important;
+  border-bottom: none !important;
+  box-shadow: 0 1px 24px rgba(56, 189, 248, 0.22);
+}
+/* ── 回复消息：去卡片化，直接铺在背景上 ── */
+.ai-message, .ai-message > div, .message-content {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+/* 正文行高放宽，保证可读性 */
+.message-content {
+  font-size: 1rem;
+  line-height: 1.75;
+}
+/* 每段回复前的小蓝圈（头像占位符）缩小到不抢戏 */
+.ai-message .h-5.w-5 {
+  height: 0.65rem !important;
+  width: 0.65rem !important;
+}
+/* ── 头像占位符：停掉永动脉冲，换成静态青蓝渐变小圆 ── */
+.animate-pulse.bg-muted.rounded-full {
+  animation: none !important;
+  background: linear-gradient(135deg, #2563EB, #38BDF8) !important;
+  opacity: 0.85;
+}
+/* ── 加载动画：把流式光标点改成旋转光环 ── */
+.loading-cursor {
+  --loading-cursor-size: 1.15rem;
+  --loading-cursor-color: transparent;
+  --loading-cursor-animation: jx-spin 0.8s linear infinite;
+  border: 2px solid rgba(56, 189, 248, 0.25);
+  border-top-color: #38BDF8;
+}
+@keyframes jx-spin {
+  to { transform: rotate(360deg); }
+}
+/* Chainlit 原生等待指示器也在聊天区显示一个光标——和我们的流式光环
+   同时出现就是"双环"。原生的（不在消息体内）藏起来，只留消息上的那个 */
+.loading-cursor:not(.ai-message .loading-cursor) {
+  display: none;
+}
+/* ── 处理过程/工具调用：等宽字体 + 亮蓝弱化配色，与正文分主次；无卡片 ──
+   注意：.step 是 Chainlit 所有回复的外层容器类，不能只靠它设字体/颜色，
+   否则回复正文会被一起等宽化——所以正文用 .message-content 规则接管回来 */
+.step {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* 步骤标题行（"已使用 处理过程"等折叠头）：等宽 + 亮蓝 */
+.step h3, .step h3 button {
+  font-family: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 0.85rem;
+  color: #93C5FD;
+}
+/* 步骤展开后的内容（工具入参/返回、思考文本）：等宽弱化 */
+.step .prose {
+  font-family: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 0.82rem;
+  color: #93C5FD;
+}
+/* 回复正文（.message-content 里的 prose/标题）接管回来：现代无衬线 + 亮白 */
+.message-content .prose {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 1rem;
+  color: #F1F5F9;
+}
+/* 标题压小：Chainlit 的 prose-xl 默认把 h2/h3 放得过大 */
+.message-content h1 { font-size: 1.35rem; }
+.message-content h2 { font-size: 1.18rem; }
+.message-content h3 { font-size: 1.05rem; }
+.message-content h1, .message-content h2, .message-content h3,
+.message-content h4, .message-content h5, .message-content h6 {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  color: #F8FAFC;
+}
+/* ── 正文排版细节（链接/引用/表格/代码） ── */
+.message-content a, a { color: #38BDF8; }
+.message-content a:hover, a:hover { color: #7DD3FC; }
+.message-content blockquote {
+  border: none;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.12), rgba(56, 189, 248, 0.03));
+  padding: 8px 14px;
+  border-radius: 10px;
+}
+/* 表格：无网格线，行间黑缝分隔，表头青蓝薄底 */
+.message-content table {
+  border-collapse: separate;
+  border-spacing: 0 4px;
+}
+.message-content th {
+  background: rgba(56, 189, 248, 0.16);
+  border: none;
+  padding: 7px 12px;
+}
+.message-content td {
+  background: rgba(30, 48, 82, 0.8);
+  border: none;
+  padding: 7px 12px;
+}
+.message-content tr td:first-child { border-radius: 8px 0 0 8px; }
+.message-content tr td:last-child  { border-radius: 0 8px 8px 0; }
+.message-content code {
+  background: #1A2C47;
+  color: #7DD3FC;
+  border: none;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+/* 引导问题按钮（rounded-3xl 是其特征类）：压回深蓝色卡片，不要白底黑字 */
+button.rounded-3xl {
+  background: #16233C !important;
+  color: #BFDBFE !important;
+  border: none !important;
+}
+button.rounded-3xl:hover {
+  background: #1E3152 !important;
+  color: #DBEAFE !important;
+}
+/* ── 发送按钮：纯色亮蓝 #38BDF8，深字压色保证对比 ── */
+button[type="submit"], #chat-submit {
+  background: #38BDF8 !important;
+  color: #0B0E14 !important;
+  border: none !important;
+  box-shadow: 0 2px 18px rgba(56, 189, 248, 0.45);
+}
+button[type="submit"]:hover, #chat-submit:hover {
+  background: #7DD3FC !important;
+  box-shadow: 0 2px 24px rgba(56, 189, 248, 0.6);
+}

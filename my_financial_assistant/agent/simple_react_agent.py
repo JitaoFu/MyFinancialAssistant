@@ -61,6 +61,7 @@ class SimpleReActAgent(PrimitiveAgent):
             character: Character | None = None,   # ← 直接接收 Character 实例
             max_iteration : int | None = 5,
             mcp_client : Client,
+            on_event=None,
 
     ):
         super().__init__(
@@ -76,6 +77,11 @@ class SimpleReActAgent(PrimitiveAgent):
         self._tools_cache = None
         self.mcp_client = mcp_client
 
+        # 事件钩子（可选）：前端 demo 用它把推理轮次/工具调用实时画出来。
+        # 签名为 on_event(dict)，可同步也可返回协程；None 时零开销。
+        # 事件类型：round_start / token / tool_call / tool_result
+        self.on_event = on_event
+
         # 初始化system_prompt
         self._history.append({"role": "system", "content": self.system_prompt})
 
@@ -84,6 +90,14 @@ class SimpleReActAgent(PrimitiveAgent):
         print(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
 
     TOOL_TIMEOUT = 30  # 单次工具调用超时（秒）
+
+    async def _emit(self, event: dict):
+        """向事件钩子发事件；钩子可以是同步函数或 async 函数。"""
+        if self.on_event is None:
+            return
+        r = self.on_event(event)
+        if asyncio.iscoroutine(r):
+            await r
 
     async def run(self, input_text: str) -> str:
         """ReAct 主循环（streaming）"""
@@ -94,6 +108,7 @@ class SimpleReActAgent(PrimitiveAgent):
 
         for iteration in range(self.max_iteration):
             print(f"\n--- 第 {iteration + 1} 轮推理 ---")
+            await self._emit({"type": "round_start", "n": iteration + 1})
 
             tool_calls = None
             full_content = None
@@ -102,6 +117,7 @@ class SimpleReActAgent(PrimitiveAgent):
             for event in self.llm.think(self.get_history(), tools=tools, **self.character.to_api_params()):
                 if event["type"] == "content":
                     print(event["data"], end="", flush=True)   # 实时打印文本
+                    await self._emit({"type": "token", "data": event["data"]})
                 elif event["type"] == "finish":
                     tool_calls = event["tool_calls"]
                     full_content = event["content"]
@@ -124,6 +140,8 @@ class SimpleReActAgent(PrimitiveAgent):
             tool_tasks = []
             for tc in tool_calls:
                 print(f"\n🔧 调用工具: {tc['function']['name']}({tc['function']['arguments']})")
+                await self._emit({"type": "tool_call", "name": tc["function"]["name"],
+                                  "args": tc["function"]["arguments"]})
                 try:
                     args = json.loads(tc["function"]["arguments"])
                 except json.JSONDecodeError as e:
@@ -158,6 +176,9 @@ class SimpleReActAgent(PrimitiveAgent):
                         "content": content,
                     })
                     print(f"📦 工具返回: {content[:200]}")
+                    await self._emit({"type": "tool_result",
+                                      "name": tc["function"]["name"],
+                                      "content": content})
 
                     # 每轮工具结果回填后裁剪一次，防止多轮迭代 + 大工具结果中途超限
                     self._trim_history()

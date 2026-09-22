@@ -1,0 +1,81 @@
+/* ══════════════════════════════════════════════════════════
+   金析 · 主题「紫气东来」（默认）
+   深紫罗兰底 + 薰衣草紫主色 + 微光渐变，高级感暗色系
+   ══════════════════════════════════════════════════════════ */
+
+/* ── 主题变量（覆盖 Chainlit dark 主题的 shadcn HSL 变量） ── */
+html.dark {
+  --background: 258 32% 11%;         /* 深紫罗兰（能看出紫，不是死黑） */
+  --foreground: 260 20% 93%;         /* 微紫暖白 */
+  --card: 258 28% 15%;
+  --card-foreground: 260 20% 93%;
+  --popover: 258 28% 15%;
+  --popover-foreground: 260 20% 93%;
+  --primary: 262 83% 68%;            /* 薰衣草紫 */
+  --primary-foreground: 258 40% 10%;
+  --secondary: 258 25% 20%;
+  --secondary-foreground: 260 20% 90%;
+  --muted: 258 22% 18%;
+  --muted-foreground: 260 12% 68%;
+  --accent: 262 50% 24%;
+  --accent-foreground: 260 20% 93%;
+  --border: 258 22% 26%;
+  --input: 258 22% 26%;
+  --ring: 262 83% 68%;
+}
+
+/* ── 全局 ── */
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+}
+
+/* 背景叠加一层紫色微光，避免"一整块黑板"的扁平感 */
+html.dark #root, html.dark main {
+  background:
+    radial-gradient(ellipse 80% 50% at 70% -10%, hsl(262 83% 68% / 0.10), transparent),
+    radial-gradient(ellipse 60% 40% at 10% 110%, hsl(280 70% 50% / 0.08), transparent),
+    hsl(var(--background));
+}
+
+/* 顶栏：紫色渐变 + 底部一道亮线 */
+header {
+  background: linear-gradient(90deg, hsl(258 35% 13%) 0%, hsl(262 40% 18%) 100%) !important;
+  border-bottom: 1px solid hsl(262 83% 68% / 0.35) !important;
+  box-shadow: 0 1px 12px hsl(262 83% 68% / 0.12);
+}
+
+/* ── 答案排版 ── */
+.message a, a { color: hsl(262 83% 72%); }
+
+.message blockquote {
+  border-left: 3px solid hsl(262 83% 68%);
+  background: hsl(262 83% 68% / 0.08);
+  padding: 6px 12px;
+  border-radius: 0 8px 8px 0;
+}
+
+.message table { border-collapse: collapse; }
+.message th { background: hsl(262 83% 68% / 0.15); }
+.message td, .message th {
+  border: 1px solid hsl(262 83% 68% / 0.25);
+  padding: 6px 10px;
+}
+
+.message code {
+  background: hsl(258 30% 20%);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+/* 思考/工具步骤卡片：细紫边 + 微光 */
+.step {
+  border: 1px solid hsl(262 60% 60% / 0.25) !important;
+  border-radius: 10px !important;
+}
+
+/* 发送按钮：紫色渐变 */
+button[type="submit"], #chat-submit {
+  background: linear-gradient(135deg, hsl(262 83% 62%), hsl(280 75% 55%)) !important;
+  border: none !important;
+  box-shadow: 0 2px 10px hsl(262 83% 60% / 0.35);
+}
