@@ -61,10 +61,24 @@ header {
   line-height: 1.75;
 }
 
-/* 每段回复前的小圆点（头像占位符）缩小到不抢戏 */
+/* 头像占位符：保持小圆点不抢戏（logo 展示走右下角水印，不占头像位） */
 .ai-message .h-5.w-5 {
   height: 0.65rem !important;
   width: 0.65rem !important;
+}
+
+/* ── 对话区闪电水印：固定在视口右下，极低透明度，不挡字不抢焦点 ── */
+body::after {
+  content: "";
+  position: fixed;
+  right: 3%;
+  bottom: 12%;
+  width: 200px;
+  height: 320px;
+  background: url("/public/favicon.png") no-repeat center / contain;
+  opacity: 0.07;
+  pointer-events: none;
+  z-index: 0;
 }
 
 /* 头像占位符：停掉永动脉冲，换成静态紫色渐变小圆 */
