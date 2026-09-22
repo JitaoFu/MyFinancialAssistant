@@ -143,15 +143,17 @@ cot = "full"
 
 # Specify a CSS file that can be used to customize the user interface.
 # The CSS file can be served from the public directory or via an external link.
-# 主题切换：黑蓝极客=/public/theme-blue.css（默认）；紫气东来=/public/custom.css
-custom_css = "/public/theme-blue.css"
+# 主题切换：紫气东来=/public/custom.css（默认）；黑蓝极客=/public/theme-blue.css
+# 页面右下角有换肤按钮（theme-switcher.js 注入），这里只是首次访问默认值
+custom_css = "/public/custom.css"
 
 # Specify additional attributes for a custom CSS file
 # custom_css_attributes = "media=\"print\""
 
 # Specify a JavaScript file that can be used to customize the user interface.
 # The JavaScript file can be served from the public directory.
-# custom_js = "/public/test.js"
+# 页面右下角的主题切换按钮（黑蓝 ⇄ 紫气东来，选择存 localStorage）
+custom_js = "/public/theme-switcher.js"
 
 # The style of alert boxes. Can be "classic" or "modern".
 alert_style = "classic"

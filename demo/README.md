@@ -15,14 +15,16 @@ cd demo && python -m chainlit run chainlit_app.py
 
 ## 主题
 
-两版主题结构完全对齐，只差配色。切换方式：改 `config.toml` 里 `custom_css` 一行，重启。
+两版主题结构完全对齐，只差配色：
 
 | 主题 | 文件 | 风格 |
 |---|---|---|
 | 黑蓝极客（默认） | `public/theme-blue.css` | 近黑底 + 蓝色渐变辉光，亮蓝 #38BDF8 交互色 |
 | 紫气东来 | `public/custom.css` | 深紫罗兰底 + 薰衣草紫 #A78BFA 交互色 |
 
-改样式时两版改同样的选择器、只换色值。
+**页面上切换**：右下角有「⇄」换肤按钮（`public/theme-switcher.js`，由 config 的
+`custom_js` 注入），点击即切，选择存浏览器 localStorage，刷新/重开都记得。
+config 里的 `custom_css` 只是首次访问的默认值。改样式时两版改同样的选择器、只换色值。
 
 ## 下一步迭代方向（排期未定，按优先级）
 
