@@ -4,7 +4,8 @@
 - 每个浏览器会话一个独立 agent 实例（多轮历史天然隔离，无需全局锁）
 - 通过 SimpleReActAgent 的 on_event 钩子，把 agent 的每一轮思考、
   每一次工具调用/返回实时渲染成 Chainlit 步骤，全部收进一个可折叠的
-  「处理过程」父步骤里——不与回复消息同级，默认折叠，只留一行
+  「检索与推理」父步骤里——不与回复消息同级，默认折叠，只留一行
+  （折叠后 Chainlit 自动显示为"已使用 检索与推理 · N 次工具调用"）
 运行（项目根目录，PATH 含 venv Scripts——MCP 子进程要用 venv 的 python）：
     cd demo && python -m chainlit run chainlit_app.py
 然后浏览器打开 http://localhost:8000
@@ -46,20 +47,20 @@ def tool_label(name: str) -> str:
         return "查询行情数据"
     return name
 class RoundRenderer:
-    """把 agent 的事件流转成一个可折叠的「处理过程」父步骤。
+    """把 agent 的事件流转成一个可折叠的「检索与推理」父步骤。
     agent 的一轮推理 = 一段思考文本 + 若干工具调用；
     所有思考/工具步骤都以 parent_id 挂到同一个父步骤下，
-    界面上只露一行「处理过程」，点开来才看到完整链路。
+    界面上只露一行，点开来才看到完整链路。
     """
     def __init__(self):
         self.buf = ""            # 当前轮的思考文本
         self.round_n = 0
-        self.parent = None       # 「处理过程」父步骤，首个事件时懒创建
+        self.parent = None       # 「检索与推理」父步骤，首个事件时懒创建
         self.open_steps = {}     # tool name -> [Step]，等待回填结果
         self.n_tool_calls = 0
     async def _ensure_parent(self):
         if self.parent is None:
-            self.parent = cl.Step(name="处理过程", type="run")
+            self.parent = cl.Step(name="检索与推理", type="run")
             await self.parent.send()
     async def flush_reasoning(self):
         text = self.buf.strip()
@@ -99,8 +100,8 @@ class RoundRenderer:
     async def finish(self):
         """run() 结束后：收尾父步骤标题（标注工具调用次数）。"""
         if self.parent is not None:
-            self.parent.name = (f"处理过程 · {self.n_tool_calls} 次工具调用"
-                                if self.n_tool_calls else "处理过程")
+            self.parent.name = (f"检索与推理 · {self.n_tool_calls} 次工具调用"
+                                if self.n_tool_calls else "检索与推理")
             await self.parent.update()
     async def final_answer_text(self) -> str:
         """run() 返回后，buf 里剩下的就是最终答案。"""

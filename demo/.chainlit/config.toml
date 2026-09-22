@@ -143,7 +143,7 @@ cot = "full"
 
 # Specify a CSS file that can be used to customize the user interface.
 # The CSS file can be served from the public directory or via an external link.
-# 主题切换：紫气东来=/public/custom.css（默认）；黑蓝极客=/public/theme-blue.css
+# 主题切换：黑蓝极客=/public/theme-blue.css（默认）；紫气东来=/public/custom.css
 custom_css = "/public/theme-blue.css"
 
 # Specify additional attributes for a custom CSS file

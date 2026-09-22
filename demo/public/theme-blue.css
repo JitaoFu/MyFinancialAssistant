@@ -89,11 +89,13 @@ header {
   background: transparent !important;
   box-shadow: none !important;
 }
-/* 步骤标题行（"已使用 处理过程"等折叠头）：等宽 + 亮蓝 */
+/* 步骤标题行（折叠头）：现代无衬线 + 亮蓝，常规字重——只是提示信息，不抢戏 */
 .step h3, .step h3 button {
-  font-family: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   font-size: 0.85rem;
-  color: #93C5FD;
+  font-weight: 400;
+  color: #BFDBFE;
+  -webkit-font-smoothing: auto;
 }
 /* 步骤展开后的内容（工具入参/返回、思考文本）：等宽弱化 */
 .step .prose {
@@ -107,14 +109,17 @@ header {
   font-size: 1rem;
   color: #F1F5F9;
 }
-/* 标题压小：Chainlit 的 prose-xl 默认把 h2/h3 放得过大 */
-.message-content h1 { font-size: 1.35rem; }
-.message-content h2 { font-size: 1.18rem; }
-.message-content h3 { font-size: 1.05rem; }
+/* 标题：与正文拉开层次——字号阶梯 + 加粗 + 更亮的颜色 */
+.message-content h1 { font-size: 1.45rem; }
+.message-content h2 { font-size: 1.28rem; }
+.message-content h3 { font-size: 1.12rem; }
 .message-content h1, .message-content h2, .message-content h3,
 .message-content h4, .message-content h5, .message-content h6 {
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
-  color: #F8FAFC;
+  font-weight: 700;
+  color: #FFFFFF;
+  margin-top: 1em;
+  margin-bottom: 0.45em;
 }
 /* ── 正文排版细节（链接/引用/表格/代码） ── */
 .message-content a, a { color: #38BDF8; }
