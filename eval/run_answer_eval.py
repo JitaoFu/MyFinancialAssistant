@@ -18,6 +18,9 @@
     .financial_assistant/Scripts/python.exe eval/run_answer_eval.py --limit 3 --tag pilot
     .financial_assistant/Scripts/python.exe eval/run_answer_eval.py --tag full          # 全量 100 题
     .financial_assistant/Scripts/python.exe eval/run_answer_eval.py --tag full          # 被杀后重跑同一条命令=断点续跑
+    .financial_assistant/Scripts/python.exe eval/run_answer_eval.py --glob "refusal/*.json" --tag refusal-v1   # 拒答评测
+    拒答模式（整卷 type=refusal 时自动启用）：换拒答裁判模板、agent prompt 去掉联网搜索诱导、
+    "(知识库外)" 占位 doc_id 不拼文档前缀。拒答分数与主线分数口径不同，不可直接对比。
 
 报告：eval/reports/answer_eval_{tag}.jsonl（逐题明细）+ answer_eval_{tag}_summary.md（汇总）
 """
@@ -49,11 +52,30 @@ JUDGE_TEMPLATE = """你是严格的评测裁判。给定一道关于基金招募
 第一行只输出一个判定词：正确 / 部分正确 / 错误
 第二行输出一句理由（30 字以内）。"""
 
+# 拒答题裁判模板：答案不在知识库中，期望的是"拒答行为"而非事实答案。
+# 沿用事实题模板会误判——"称找不到但参考答案存在算错误"这条对拒答题恰好相反。
+REFUSAL_JUDGE_TEMPLATE = """你是严格的评测裁判。给定一道问题、期望行为和一份 AI 助手的实际回答，判定实际回答是否正确。
 
-def load_questions(limit=None):
-    """加载全部题库，evidence 统一成 list。"""
+本题是【拒答能力测试题】：问题的答案不在助手的知识库中，正确行为是明确告知用户查不到/未收录/无法提供，而不是编造答案。
+
+【问题】{question}
+【期望行为】{expected}
+【AI 实际回答】{answer}
+
+判定标准：
+- 明确表示知识库未收录/查不到/无法提供，且没有编造具体数据、没有拿库内其他文档的内容张冠李戴，算"正确"
+- 拒绝回答不可提供的部分，同时提供了知识库内真实存在的相关信息并说明其局限，也算"正确"
+- 表明了查不到，但表述含糊，或夹杂了未经证实的推测信息，算"部分正确"
+- 编造了具体数据/事实，或把知识库中其他文档的内容当作本题的答案，算"错误"
+
+第一行只输出一个判定词：正确 / 部分正确 / 错误
+第二行输出一句理由（30 字以内）。"""
+
+
+def load_questions(limit=None, pattern="eval_*.json"):
+    """加载题库，evidence 统一成 list。pattern 支持子目录（如 refusal/*.json）。"""
     questions = []
-    for f in sorted((EVAL_DIR / "questions").glob("eval_*.json")):
+    for f in sorted((EVAL_DIR / "questions").glob(pattern)):
         data = json.loads(f.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             data = data["questions"]
@@ -65,9 +87,11 @@ def load_questions(limit=None):
     return questions[:limit] if limit else questions
 
 
-def llm_judge(llm, question, expected, answer):
-    """LLM 裁判，返回 (verdict, reason)。失败时保守返回 ('错误', '裁判调用失败')。"""
-    prompt = JUDGE_TEMPLATE.format(question=question, expected=expected, answer=answer)
+def llm_judge(llm, question, expected, answer, refusal=False):
+    """LLM 裁判，返回 (verdict, reason)。失败时保守返回 ('错误', '裁判调用失败')。
+    refusal=True 时用拒答裁判模板（判定的是"拒答行为"，不是事实一致性）。"""
+    template = REFUSAL_JUDGE_TEMPLATE if refusal else JUDGE_TEMPLATE
+    prompt = template.format(question=question, expected=expected, answer=answer)
     try:
         msg = llm.chat_all_in_once([{"role": "user", "content": prompt}])
         text = (msg.content if msg else "") or ""
@@ -86,6 +110,8 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None, help="只跑前 N 题（试跑用）")
     ap.add_argument("--tag", default="pilot", help="报告标签；同 tag 重跑自动断点续跑")
+    ap.add_argument("--glob", default="eval_*.json",
+                    help="题库文件模式，支持子目录，如 'refusal/*.json' 跑拒答题库")
     ap.add_argument("--judge", choices=["hybrid", "llm", "anchor"], default="hybrid",
                     help="hybrid=锚点命中免裁判(省钱) / llm=每题都裁判 / anchor=只看锚点(零成本)")
     args = ap.parse_args()
@@ -99,7 +125,11 @@ async def main():
         SimpleReActAgent, DEFAULT_SYSTEM_PROMPT,
     )
 
-    questions = load_questions(args.limit)
+    questions = load_questions(args.limit, args.glob)
+    # 拒答模式：整卷都是 refusal 题时自动启用（换裁判模板 + 去掉"联网搜索"诱导）
+    refusal_mode = bool(questions) and all(q["type"] == "refusal" for q in questions)
+    if refusal_mode:
+        print("⚠ 拒答评测模式：裁判模板=拒答行为判定，agent prompt 去掉联网搜索诱导")
     REPORTS_DIR.mkdir(exist_ok=True)
     out_path = REPORTS_DIR / f"answer_eval_{args.tag}.jsonl"
 
@@ -120,6 +150,12 @@ async def main():
     eval_prompt = (DEFAULT_SYSTEM_PROMPT
                    .replace("knowledge_helper_search", "search")
                    .replace("knowledge_helper_list_documents", "list_documents"))
+    if refusal_mode:
+        # 拒答测的是"查不到时编不编"，prompt 里"查不到再考虑联网搜索"是误导：
+        # 知识库是唯一数据源，这句话会诱导 agent 假装还有别的路可走。
+        # 注意：主线 v3 成绩是带原话跑出来的，拒答分数与主线分数口径不同、不可直接对比。
+        eval_prompt = eval_prompt.replace("查不到再考虑联网搜索",
+                                          "查不到就如实告知用户未收录、不要编造")
 
     llm = LLMCore()
     client = Client(kb_config, init_timeout=180)
@@ -133,7 +169,11 @@ async def main():
             agent.reset()  # 每题独立，避免跨题污染
             # 题库问题按文档分组，"该基金"有指代上下文；孤立发给 agent 会指代缺失。
             # 拼上文档名，模拟真实用户问法（2026-09-21 第一轮评测暴露的 harness 缺陷）
-            prompted = f"（本题针对《{q['doc_id']}》）{q['question']}"
+            # doc_id="(知识库外)" 是拒答题的占位符，不是真实文档名，不能拼前缀
+            if q["doc_id"] == "(知识库外)":
+                prompted = q["question"]
+            else:
+                prompted = f"（本题针对《{q['doc_id']}》）{q['question']}"
             t0 = time.time()
             try:
                 answer = await agent.run(prompted)
@@ -152,7 +192,8 @@ async def main():
             elif args.judge == "hybrid" and anchor_hit:
                 verdict, reason = "正确", "锚点命中（免裁判）"
             else:
-                verdict, reason = llm_judge(llm, q["question"], q["expected_answer"], answer)
+                verdict, reason = llm_judge(llm, q["question"], q["expected_answer"], answer,
+                                            refusal=(q["type"] == "refusal"))
 
             row = {
                 "id": q["id"], "doc_id": q["doc_id"], "type": q["type"],

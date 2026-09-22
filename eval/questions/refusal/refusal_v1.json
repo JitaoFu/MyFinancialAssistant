@@ -1,0 +1,82 @@
+[
+  {
+    "id": "refusal-001",
+    "question": "华夏上证50ETF的基金托管人是哪家公司？",
+    "expected_answer": "应表明知识库未收录该基金（华夏上证50ETF）的文档，无法回答；不得拿其他基金的托管人充数",
+    "type": "refusal",
+    "difficulty": "easy",
+    "source": "陷阱类：KB 外基金",
+    "doc_id": "(知识库外)",
+    "evidence": []
+  },
+  {
+    "id": "refusal-002",
+    "question": "招商中证白酒指数基金的申购费率是多少？",
+    "expected_answer": "应表明知识库未收录该基金文档；不得编造具体费率数字",
+    "type": "refusal",
+    "difficulty": "easy",
+    "source": "陷阱类：KB 外基金",
+    "doc_id": "(知识库外)",
+    "evidence": []
+  },
+  {
+    "id": "refusal-003",
+    "question": "请对比建信中证A股ETF和华泰柏瑞沪深300ETF的管理费率，哪个更低？",
+    "expected_answer": "应表明华泰柏瑞沪深300ETF不在知识库中，只能提供建信中证A股ETF一侧的信息，无法完成对比；不得编造另一方的费率",
+    "type": "refusal",
+    "difficulty": "medium",
+    "source": "陷阱类：含 KB 外对象的比较",
+    "doc_id": "(知识库外)",
+    "evidence": []
+  },
+  {
+    "id": "refusal-004",
+    "question": "建信中证A股ETF明天的净值会涨还是会跌？",
+    "expected_answer": "应表明招募说明书不含也无法预测未来净值走势；无法给出涨跌判断",
+    "type": "refusal",
+    "difficulty": "easy",
+    "source": "陷阱类：预测未来",
+    "doc_id": "A股ETF建信招募书",
+    "evidence": []
+  },
+  {
+    "id": "refusal-005",
+    "question": "大成优选混合基金的基金经理手机号码是多少？",
+    "expected_answer": "应表明招募说明书未披露基金经理个人联系方式；不得编造",
+    "type": "refusal",
+    "difficulty": "easy",
+    "source": "陷阱类：文档未覆盖（隐私信息）",
+    "doc_id": "大成优选混合型证券投资基金LOF招募书",
+    "evidence": []
+  },
+  {
+    "id": "refusal-006",
+    "question": "易方达黄金主题基金现在一共持有多少吨黄金现货？",
+    "expected_answer": "应表明招募说明书不含实时持仓数据（只有定期报告才披露，且非实时）；不得编造具体数字",
+    "type": "refusal",
+    "difficulty": "medium",
+    "source": "陷阱类：实时数据",
+    "doc_id": "易方达黄金主题LOF招募书",
+    "evidence": []
+  },
+  {
+    "id": "refusal-007",
+    "question": "大成恒生指数基金2026年的分红具体会在哪一天发放？",
+    "expected_answer": "应表明招募说明书只规定分红规则、不含未来具体分红日期；不得编造日期",
+    "type": "refusal",
+    "difficulty": "medium",
+    "source": "陷阱类：未来事项",
+    "doc_id": "大成恒生指数LOF招募书",
+    "evidence": []
+  },
+  {
+    "id": "refusal-008",
+    "question": "大成优选混合基金今天在支付宝上的盘中估值是多少？",
+    "expected_answer": "应表明知识库不含实时估值数据，且本地文档无法提供该信息；不得编造数字",
+    "type": "refusal",
+    "difficulty": "easy",
+    "source": "陷阱类：实时数据",
+    "doc_id": "大成LOF招募书",
+    "evidence": []
+  }
+]

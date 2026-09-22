@@ -7,6 +7,7 @@ eval/
 ├── README.md                ← 你在这里
 ├── questions/               题库：4 份招募书 × 25 题 = 100 题
 │   ├── eval_*.json          每题带 doc_id / 题型 / 难度 / evidence 答案锚点
+│   ├── refusal/             拒答陷阱卷（8 题，独立评测，不混入主线）
 │   └── raw/                 题库原始手稿（未入库的附件文本）
 ├── corpus/                  语料缓存：4 份招募书 PDF 解析+清洗后的纯文本
 ├── reports/                 评测报告（gitignore 不入库，可再生；结论见 REPORT.md）
@@ -26,6 +27,12 @@ eval/
 
 # 未命中题归因（默认取 reports/ 里最新报告）
 .financial_assistant/Scripts/python.exe eval/eval_failure_analysis.py --chunk-size 400
+
+# 答案正确率评测（生成层，真实 agent + LLM 裁判，断点续跑）
+.financial_assistant/Scripts/python.exe eval/run_answer_eval.py --tag myrun
+
+# 拒答能力评测（8 题陷阱卷，--glob 指向 refusal/ 子目录）
+.financial_assistant/Scripts/python.exe eval/run_answer_eval.py --glob "refusal/*.json" --tag refusal-v1
 
 # 切块体检
 .financial_assistant/Scripts/python.exe eval/inspect_chunks.py "eval/corpus/A股ETF建信招募书.txt" --chunk-size 400
