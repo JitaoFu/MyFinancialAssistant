@@ -71,8 +71,8 @@ header {
 body::after {
   content: "";
   position: fixed;
-  right: 3%;
-  bottom: 12%;
+  right: var(--jx-rail-right, 3%);
+  bottom: 140px;
   width: 200px;
   height: 320px;
   background: url("/public/favicon.png") no-repeat center / contain;
