@@ -11,6 +11,7 @@
 然后浏览器打开 http://localhost:8000
 （要在 demo/ 目录下启动，主题配置 .chainlit/config.toml 和 public/ 才会生效）
 """
+import asyncio
 import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,6 +132,15 @@ async def on_message(message: cl.Message):
     await msg.stream_token(" ")
     try:
         answer = await agent.run(message.content)
+    except asyncio.CancelledError:
+        # 页面刷新/关闭会强制取消 run 任务。CancelledError 是 BaseException，
+        # 不走上面的 Exception 分支——必须单独捕获，尽力把转圈消息收尾成"已中断"
+        try:
+            await msg.stream_token("\n\n*（本轮对话已被中断，可直接继续提问）*")
+            await msg.update()
+        except Exception:
+            pass  # 连接已断开时收尾失败也无妨，历史已由 agent 层兜底修复
+        raise
     except Exception as e:
         answer = f"[运行异常] {type(e).__name__}: {e}"
     finally:

@@ -307,51 +307,50 @@ def get_spot_gold_silver() -> str:
 @mcp.tool()
 def get_spot_gold_silver_history(
         symbol: str = "XAU",
-        start_date: str = "2026-01-01",
-        end_date: str = "2026-08-24"
+        start_date: str = "",
+        end_date: str = "",
+        limit: int = 20
 ) -> str:
-    """获取现货黄金或白银的历史K线。
+    """获取现货黄金或白银的历史日K线。
     symbol: XAU(伦敦金) / XAG(伦敦银) / Au99.99(上金所黄金) / Ag(T+D)(上金所白银)
-    start_date / end_date: YYYY-MM-DD
-    返回最近20条日K线。"""
+    limit: 返回最近多少条日K，默认 20，最大 250。做技术分析需要长序列时加大 limit
+           （如 limit=200），不要用日期参数去凑长度。
+    start_date / end_date: YYYY-MM-DD，可选的过滤区间；留空表示不过滤，
+           直接取最近 limit 条。"""
     try:
+        limit = max(5, min(limit, 250))
         if symbol.upper() in ("XAU", "XAG"):
             df = ak.futures_foreign_hist(symbol=symbol.upper())
-            if df.empty:
-                return f"无 {symbol} 历史数据"
-            df.columns = [c.lower() for c in df.columns]
-            date_col = "date" if "date" in df.columns else df.columns[0]
-            df[date_col] = pd.to_datetime(df[date_col])
-            mask = (df[date_col] >= start_date) & (df[date_col] <= end_date)
-            df_filtered = df[mask]
-            if df_filtered.empty:
-                return f"{symbol} 在 {start_date}~{end_date} 无数据"
-            recent = df_filtered.tail(20)
             name = "伦敦金(现货黄金)" if symbol.upper() == "XAU" else "伦敦银(现货白银)"
-            lines = [f"📈 {name} 历史K线 (最近{len(recent)}条):\n"]
-            lines.append(f"{'日期':<12}{'开盘':>10}{'最高':>10}{'最低':>10}{'收盘':>10}")
-            lines.append("-" * 56)
-            for _, r in recent.iterrows():
-                lines.append(
-                    f"{r[date_col].strftime('%Y-%m-%d'):<12}"
-                    f"{r.get('open','N/A'):>10}{r.get('high','N/A'):>10}"
-                    f"{r.get('low','N/A'):>10}{r.get('close','N/A'):>10}"
-                )
-            return "\n".join(lines)
-
         elif symbol in ("Au99.99", "Ag(T+D)"):
-            s = start_date.replace("-", "")
-            e = end_date.replace("-", "")
-            df = ak.spot_hist_sge(symbol=symbol, start_date=s, end_date=e)
-            if df.empty:
-                return f"上金所 {symbol} 无数据"
-            recent = df.tail(20)
-            lines = [f"📈 上金所 {symbol} (最近{len(recent)}条):\n"]
-            for _, r in recent.iterrows():
-                lines.append(f"  {r.to_dict()}")
-            return "\n".join(lines)
+            # akshare 的 spot_hist_sge 只收 symbol（返回全历史），日期在本地过滤
+            df = ak.spot_hist_sge(symbol=symbol)
+            name = f"上金所 {symbol}"
         else:
             return f"不支持: {symbol}\n可选: XAU / XAG / Au99.99 / Ag(T+D)"
+
+        if df is None or df.empty:
+            return f"无 {symbol} 历史数据"
+
+        df.columns = [c.lower() for c in df.columns]
+        date_col = "date" if "date" in df.columns else df.columns[0]
+        df[date_col] = pd.to_datetime(df[date_col])
+        if start_date and end_date:
+            df = df[(df[date_col] >= start_date) & (df[date_col] <= end_date)]
+            if df.empty:
+                return f"{symbol} 在 {start_date}~{end_date} 无数据"
+
+        recent = df.tail(limit)
+        lines = [f"📈 {name} 历史K线 (最近{len(recent)}条):\n"]
+        lines.append(f"{'日期':<12}{'开盘':>10}{'最高':>10}{'最低':>10}{'收盘':>10}")
+        lines.append("-" * 56)
+        for _, r in recent.iterrows():
+            lines.append(
+                f"{r[date_col].strftime('%Y-%m-%d'):<12}"
+                f"{r.get('open','N/A'):>10}{r.get('high','N/A'):>10}"
+                f"{r.get('low','N/A'):>10}{r.get('close','N/A'):>10}"
+            )
+        return "\n".join(lines)
     except Exception as e:
         return f"查询失败: {e}"
 

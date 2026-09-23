@@ -39,3 +39,22 @@ config 里的 `custom_css` 只是首次访问的默认值。改样式时两版�
    前端打断 + 后端取消当前 run（asyncio cancel），按钮状态随运行/空闲切换。
 5. **真·流式输出** —— 现在是 run 跑完后把答案切块伪流式吐出，首字延迟高。
    需要 LLM 流式生成 → agent 逐 token 透传 → `msg.stream_token` 实时上屏。
+6. **工具调用后偶发"一直转圈"不返回**（2026-09-23 记录，**当晚已确诊根因**）——
+   复现路径：让 agent 拉 200 日 K 线做技术分析（工具执行时间长，打断窗口大）。
+   根因链条：① run 执行工具期间被打断（刷新/关闭页面 → asyncio CancelledError，
+   `gather(return_exceptions=True)` 拦不住 BaseException），assistant 的 tool_calls
+   消息已入历史但 tool 结果永远没补上；② 对话历史留下"孤儿 tool_calls"，
+   而配对校验 `_ensure_tool_pairing` 只在超预算裁剪时才跑，预算内不触发；
+   ③ 下一条消息把污染历史发给 DeepSeek → 400「tool_calls must be followed by
+   tool messages」；④ run 收到 error 事件直接 return，前端从未收到任何消息，
+   转圈无人收尾；⑤ 同一会话每条新消息都踩同一颗雷，只能开新会话。
+   修复方案（三层）：A. agent 层兜底：run 无论以何种方式退出（含 CancelledError），
+   给未完成的 tool_call 补"已中断"tool 消息；B. 防御层：配对校验改为每次调 LLM 前
+   无条件执行；C. 前端层：模型调用失败要作为正式消息渲染，结束转圈。
+   ✅ 当晚已修复 + 回归测试（tests/agent/test_orphan_tool_calls.py）。
+7. **长跑完成后前端未渲染（2026-09-23 晚确诊）** —— 症状：后端完整答完
+   （日志有全文），用户页面仍无限转圈。推测：数分钟长跑期间 websocket 断连，
+   run 结束后 stream_token 发往死连接，加载动画无人收尾。与第 6 条是"姊妹篇"：
+   6 是中断毒死历史（已修），7 是断连丢答案。根治方案是接入 Chainlit 数据层
+   （会话持久化）：历史入库后刷新不丢答案、断线重连能找回——顺带解决
+   "刷新即清空聊天记录"的体验短板。轻量缓解：前端检测断线并提示"请刷新"。

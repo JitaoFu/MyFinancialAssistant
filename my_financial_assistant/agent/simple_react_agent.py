@@ -157,31 +157,47 @@ class SimpleReActAgent(PrimitiveAgent):
 
             # ✅ 所有工具并发执行，一起等
             if tool_tasks:
-                results = await asyncio.gather(
-                    *[task for _, task in tool_tasks],
-                    return_exceptions=True
-                )
+                # 记录尚未回填结果的 tool_call：页面刷新/关闭会把本任务强制取消
+                # （CancelledError 是 BaseException，gather 的 return_exceptions 拦不住），
+                # 若不兜底，历史里会留下"有 tool_calls 没 tool 结果"的孤儿消息，
+                # 下一轮 LLM 调用直接被 API 拒绝（400）
+                pending_ids = {tc["id"] for tc, _ in tool_tasks}
+                try:
+                    results = await asyncio.gather(
+                        *[task for _, task in tool_tasks],
+                        return_exceptions=True
+                    )
 
-                for (tc, _), result in zip(tool_tasks, results):
-                    if isinstance(result, Exception):
-                        # 只有 gather 层面的极端异常才走这里（如 CancelledError）
-                        content = f"[工具调用异常] {tc['function']['name']}: {result}"
-                    else:
-                        # ✅ 已经是最终字符串，直接用
-                        content = result
+                    for (tc, _), result in zip(tool_tasks, results):
+                        if isinstance(result, Exception):
+                            # 只有 gather 层面的极端异常才走这里（如 CancelledError）
+                            content = f"[工具调用异常] {tc['function']['name']}: {result}"
+                        else:
+                            # ✅ 已经是最终字符串，直接用
+                            content = result
 
-                    self._history.append({
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "content": content,
-                    })
-                    print(f"📦 工具返回: {content[:200]}")
-                    await self._emit({"type": "tool_result",
-                                      "name": tc["function"]["name"],
-                                      "content": content})
+                        self._history.append({
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": content,
+                        })
+                        pending_ids.discard(tc["id"])
+                        print(f"📦 工具返回: {content[:200]}")
+                        await self._emit({"type": "tool_result",
+                                          "name": tc["function"]["name"],
+                                          "content": content})
 
-                    # 每轮工具结果回填后裁剪一次，防止多轮迭代 + 大工具结果中途超限
-                    self._trim_history()
+                        # 每轮工具结果回填后裁剪一次，防止多轮迭代 + 大工具结果中途超限
+                        self._trim_history()
+                finally:
+                    # 无论这段以何种方式退出（正常/异常/被取消），
+                    # 没回填结果的 tool_call 都补一条"已中断"，历史不留孤儿
+                    for tc_id in pending_ids:
+                        self._history.append({
+                            "role": "tool",
+                            "tool_call_id": tc_id,
+                            "content": "[工具调用中断] 本次执行被中断，未返回结果",
+                        })
 
         return await self._summarize_on_budget_exhausted()
 
@@ -277,3 +293,7 @@ class SimpleReActAgent(PrimitiveAgent):
             system_prompt=self.system_prompt,
             tools=self._tools_cache,
         )
+        # 防御：tool_calls/tool 配对校验每次必跑。
+        # trim_history 内部只在"触发裁剪"时才校验，预算内不触发；
+        # 但孤儿 tool_calls 可能由中断产生（见 run() 的 finally 兜底），与预算无关
+        self._history = self.memory_manager._ensure_tool_pairing(self._history)
