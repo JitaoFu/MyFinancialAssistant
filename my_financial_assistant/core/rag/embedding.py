@@ -30,6 +30,9 @@ class EmbeddingModel:
 
         logger.info(f"正在加载 Embedding 模型: {model_name} (device={device}) ...")
         self._model = SentenceTransformer(model_name, device=device)
+        # 与 Reranker 同理：底层 HF tokenizer 不是线程安全的，并发 encode 可能抛
+        # "RuntimeError: Already borrowed"，加锁串行化
+        self._lock = threading.Lock()
         self.model_name = model_name
         self.device = device
         self.dim = self._model.get_sentence_embedding_dimension()
@@ -40,11 +43,12 @@ class EmbeddingModel:
         if not texts:
             return np.array([]).reshape(0, self.dim)
 
-        embeddings = self._model.encode(
-            texts,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
+        with self._lock:
+            embeddings = self._model.encode(
+                texts,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
         return np.array(embeddings)
 
     def encode_batch(

@@ -31,6 +31,9 @@
 - **embedding 升级**：bge-small-zh → bge-m3（多语言），gold-016 是关键观察样本
 - **RRF 融合调参**：调 k 值 / 两路加权（etf-003 在 cs600 下曾被 BM25 稀释）
 - ~~**reranker max_length 256→512**~~ ✅ 已验证（实验 5）：假设证伪，256 不劣于 512，维持现状
+- **search 工具描述引导 query 带产品全名**（2026-09-23 容器验收发现）：doc_id 过滤 +
+  通用词 query 会被巨型条款章节稀释，带产品名才命中封面/释义块；改工具 docstring
+  或 system prompt，零成本可能直接涨 agent 实战命中率
 
 ### P2 — 工程债（不堵路，但要还）
 - **pipeline 解析无缓存**：`process()` 每次全量跑 docling（大 PDF 数分钟），同文档重复入库应跳过解析
@@ -159,6 +162,34 @@ doc_id 来自 agent 的 list_documents 映射，问题带文档名时可达成�
 结果：**证伪**——512 未救回任何题，Hit@1/MRR 略降（3 题波动，噪声范围内）。
 结论：256 截断不是短板，评测与生产的这一偏差不影响排序质量，维持 256。
 （评测器已加 `--rerank-max-length` 参数，可随时复核。）
+
+### 工程记录：docker-compose 一键部署（2026-09-23，验收通过）
+
+`Dockerfile` + `docker-compose.yml` + `.dockerignore` 三件套，qdrant + app 双服务，
+`docker compose up -d --build` 一条命令拉起。要点：
+
+- 镜像基于 python:3.12-slim；lock 文件是 UTF-16 且含 Windows 专属包/git 链接，
+  构建时转码过滤；torch 走 CPU 版 index（镜像小 2GB+）
+- 模型不进镜像：HF 缓存 / docling 模型 / `./data`（向量库、BM25 索引）全部挂卷，
+  容器内离线加载
+- 验收：容器内提问"建信中证A股ETF托管人"，Agent 走 knowledge_helper 四轮检索
+  答出"国信证券股份有限公司"（含注册地址、法定代表人、托管批文号），全链路通过
+
+部署揪出两个真实 bug（均已修）：
+
+1. **MCP 子进程环境变量丢失**（knowledge_helper 连不上的根因）：MCP stdio 协议
+   默认只给子进程极简环境，PYTHONPATH/QDRANT_URL/HF_HUB_OFFLINE 全丢，
+   rag_server 启动即崩。本机从未暴露是因为 venv 里 pip 安装了项目包、
+   qdrant 默认 localhost 恰好正确。修复：client 侧 `env: {**os.environ, ...}`
+   显式继承。
+2. **tokenizer 线程安全**（"RuntimeError: Already borrowed"）：agent 并行调用
+   search 时，HF tokenizers（Rust 实现）的 enable_truncation 被多线程同时借用。
+   修复：embedding encode 和 reranker compute_score 加锁串行化。
+   容器内 4 线程并发压测 0 异常。
+
+附带的检索策略观察（记入 Backlog P1）：doc_id 过滤后 agent 用"基金托管人名称"
+等通用词反复命中托管协议权责条款（巨型章节，关键词密度稀释封面块），
+带上产品全名才命中封面/释义块——search 工具描述应建议 query 带产品名。
 
 ### 实验 6：拒答能力评测（2026-09-22，8 题陷阱卷，8/8）
 

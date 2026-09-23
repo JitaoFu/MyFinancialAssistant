@@ -1,0 +1,19 @@
+# 构建上下文排除：数据/模型/环境/杂物全部不进镜像（运行时挂卷或重建）
+.git
+.financial_assistant
+data
+downloads
+eval/reports
+demo/assets
+**/__pycache__
+**/*.log
+*.pdf
+*.PDF
+*.png
+*.jpg
+!demo/public/*.png
+*.txt
+!requirements.lock.txt
+!demo/chainlit.md
+node_modules
+.chainlit

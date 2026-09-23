@@ -1,5 +1,6 @@
 """Reranker - 基于 BGE-Reranker 的交叉编码器重排序"""
 import logging
+import threading
 from typing import List, Dict, Optional, Union
 
 try:
@@ -31,6 +32,9 @@ class Reranker:
         self._reranker = FlagReranker(
             model_name, use_fp16=use_fp16, devices=device
         )
+        # HF tokenizers（Rust 实现）的 enable_truncation 不是线程安全的，
+        # 并发 compute_score 会抛 "RuntimeError: Already borrowed"，加锁串行化
+        self._lock = threading.Lock()
         self.model_name = model_name
         logger.info(f"Reranker 模型加载完成: {model_name}")
 
@@ -56,7 +60,8 @@ class Reranker:
 
         pairs = [[query, p] for p in passages]
         kwargs = {"max_length": max_length} if max_length else {}
-        scores = self._reranker.compute_score(pairs, **kwargs)
+        with self._lock:
+            scores = self._reranker.compute_score(pairs, **kwargs)
 
         # compute_score 单条时返回标量，统一成列表
         if isinstance(scores, (int, float)):

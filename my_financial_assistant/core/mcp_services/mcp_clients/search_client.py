@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -24,7 +25,10 @@ def _server(script: str) -> dict:
     return {
         "command": sys.executable,
         "args": [str(_SERVERS_DIR / script)],
-        "env": {"LOG_LEVEL": "INFO"},
+        # MCP stdio 默认只给子进程一份极简环境（没有 PYTHONPATH/QDRANT_URL 等）。
+        # 这里继承父进程环境：容器里靠 PYTHONPATH 找项目包、靠 QDRANT_URL 找向量库；
+        # 本机 venv 下这些变量不存在也不影响（包已 pip 安装、配置走默认值）。
+        "env": {**os.environ, "LOG_LEVEL": "INFO"},
     }
 
 

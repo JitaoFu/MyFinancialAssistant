@@ -41,5 +41,6 @@ eval/reports/
 
 # CUDA wheel 本地下载缓存（回退保险，体积 1.8GB，不入库）
 downloads/
-# Chainlit 自动生成的翻译文件
+# Chainlit 自动生成的翻译文件（根目录和 demo/ 下的都忽略）
 .chainlit/translations/
+demo/.chainlit/translations/

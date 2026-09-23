@@ -19,15 +19,19 @@
     直接从存储层读取，不依赖这份内存表。
 """
 import logging
+from pathlib import Path as _Path
+
+# 日志写到项目根目录（由此文件位置推导，兼容 Windows 和 Linux 容器）
+_PROJECT_ROOT = _Path(__file__).resolve().parents[4]
 logging.basicConfig(
-    filename=r"D:\JAVA\MyFinancialAssistant\rag_server.log",
+    filename=str(_PROJECT_ROOT / "rag_server.log"),
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
     force=True,
 )
 
 import faulthandler
-_f = open(r"D:\JAVA\MyFinancialAssistant\rag_stack.log", "w")
+_f = open(_PROJECT_ROOT / "rag_stack.log", "w")
 faulthandler.dump_traceback_later(20, repeat=True, file=_f)
 
 import os
