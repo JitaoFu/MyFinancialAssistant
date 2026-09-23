@@ -44,3 +44,8 @@ downloads/
 # Chainlit 自动生成的翻译文件（根目录和 demo/ 下的都忽略）
 .chainlit/translations/
 demo/.chainlit/translations/
+
+# 个人求职材料（含个人信息，不进公开仓库）
+resume/
+# 临时提取的日志/答案存档
+logs_*.txt
