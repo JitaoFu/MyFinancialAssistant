@@ -13,7 +13,7 @@ demo/assets
 *.jpg
 !demo/public/*.png
 *.txt
-!requirements.lock.txt
+!requirements.txt
 !demo/chainlit.md
 node_modules
 .chainlit

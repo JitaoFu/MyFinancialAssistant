@@ -1,5 +1,5 @@
 from my_financial_assistant.core.llm import LLMCore
-from .CharacterBuilder import Character
+from .character_builder import Character
 from .primitive_agent import PrimitiveAgent
 from typing import Union
 from fastmcp import Client

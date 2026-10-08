@@ -7,7 +7,7 @@ parse_cache.py — 开发调试工具（非入库依赖，RAG pipeline 不经过
 评测体系的标准语料：出题、标注金标准、入库都用同一份文本，结果才可复现。
 
 用法（在项目根目录运行）：
-    .financial_assistant/Scripts/python.exe eval/parse_cache.py "A股ETF建信招募书.PDF"
+    .financial_assistant/Scripts/python.exe eval/parse_cache.py "data/documents/A股ETF建信招募书.PDF"
     .financial_assistant/Scripts/python.exe eval/parse_cache.py 文件1.PDF 文件2.PDF
 
 缓存位置：eval/corpus/<文件名>.txt（已做 join_broken_paragraphs + collapse_cjk_spaces，

@@ -4,12 +4,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# requirements.lock.txt 是 UTF-16 编码（pip 不认），构建时转 UTF-8，
-# 同时剔除：Windows 专属包（pywin32）、torch/torchvision（改装 CPU 版，镜像小 2GB+）、
+# requirements.txt 为 UTF-8 标准编码。构建时剔除：
+# Windows 专属包（pywin32）、torch/torchvision（改装 CPU 版，镜像小 2GB+）、
 # 项目自身（lock 里是 git 链接安装，slim 镜像没 git；源码已 COPY，chainlit_app.py 自带 sys.path）
-COPY requirements.lock.txt /tmp/requirements.lock.txt
-RUN python -c "raw=open('/tmp/requirements.lock.txt','rb').read(); \
-text=raw.decode('utf-16') if raw[:2] in (b'\xff\xfe',b'\xfe\xff') else raw.decode('utf-8'); \
+COPY requirements.txt /tmp/requirements.txt
+RUN python -c "text=open('/tmp/requirements.txt',encoding='utf-8').read(); \
 skip=('pywin32','torch==','torchvision=='); \
 lines=[l.strip() for l in text.splitlines() if l.strip() and not l.strip().lower().startswith(skip) and 'git+' not in l]; \
 open('/tmp/req.txt','w').write('\n'.join(lines)+'\n')"

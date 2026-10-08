@@ -14,7 +14,7 @@ import re
 import sys
 import time
 
-PDF_PATH = "A股ETF建信招募书.PDF"   # 四份招募书里最小的一份（673K）
+PDF_PATH = "data/documents/A股ETF建信招募书.PDF"   # 四份招募书里最小的一份（673K）
 TEST_QUERY = "该基金的业绩比较基准是什么？"   # 招募书必有条款
 
 

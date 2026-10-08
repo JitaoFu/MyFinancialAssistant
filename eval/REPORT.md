@@ -111,7 +111,7 @@ MRR **0.8491**、命中且属正确文档 **96/96**；未命中 6→4（gold-003
 
 ```bash
 # 语料缓存（PDF 变动后 --force 重跑）
-.financial_assistant/Scripts/python.exe eval/parse_cache.py "A股ETF建信招募书.PDF"
+.financial_assistant/Scripts/python.exe eval/parse_cache.py "data/documents/A股ETF建信招募书.PDF"
 
 # 切块体检
 .financial_assistant/Scripts/python.exe eval/inspect_chunks.py "eval/corpus/A股ETF建信招募书.txt" --chunk-size 400

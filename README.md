@@ -41,13 +41,16 @@
 
 以 4 份真实基金招募书（约 1500 切块）+ 自建 100 题检索评测集为基座：
 
-| 指标 | 基线（纯向量） | 最终（混合检索 + 全部优化） |
-|---|---|---|
-| Hit@1 | 44% | **79%** |
-| Hit@10 | 85% | **96%** |
-| MRR | 0.5614 | **0.8491** |
-| 端到端答案正确率 | — | **98%** |
-| 拒答能力（8 题陷阱卷） | — | **8/8** |
+| 指标 | 基线（纯向量） | 最终（混合检索，agent 自主） | oracle 上限（理想文档过滤） |
+|---|---|---|---|
+| Hit@1 | 44% | **73%** | 79% |
+| Hit@10 | 85% | **94%** | 96% |
+| MRR | 0.5614 | **0.8072** | 0.8491 |
+| 端到端答案正确率（真实 agent，100 题） | — | **98%** | — |
+| 拒答能力（8 题陷阱卷） | — | **8/8** | — |
+
+> oracle 上限 = 评测时直接给定正确文档（--doc-filter），用于测量"文档定位完美时"
+> 检索模块的天花板，与 agent 自主成绩分开标注，不混淆口径。
 
 关键优化路径：混合检索（BM25+向量 RRF 融合 + BGE reranker）→ 切块参数扫描（400 最优）
 → 页眉噪声过滤 + 章节路径上下文前缀（Contextual Retrieval）→ 文档路由过滤。
@@ -75,7 +78,7 @@ docker compose up -d --build
 
 ```bash
 python -m venv .venv && source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.lock.txt
+pip install -r requirements.txt
 cd demo && python -m chainlit run chainlit_app.py
 ```
 
@@ -83,7 +86,7 @@ cd demo && python -m chainlit run chainlit_app.py
 
 ```
 my_financial_assistant/
-├── agent/          # ReAct 运行时：推理循环、工具调度、记忆管理
+├── agent/          # ReAct 运行时：推理循环、工具调度、输出风格配置
 ├── core/
 │   ├── llm.py      # LLM 封装（OpenAI 兼容协议）
 │   ├── rag/        # RAG 管线：解析/切块/embedding/检索/rerank
@@ -91,6 +94,9 @@ my_financial_assistant/
 ├── memory/         # Token 预算记忆管理器
 demo/               # Chainlit 前端（双主题定制）
 eval/               # 评测体系：题库、跑批、裁判、报告
+tests/              # 单元测试 + 端到端持久化验证
+tools/              # 运维脚本：知识库入库、冒烟测试、模型下载
+data/documents/     # 知识库源文档（基金招募书等 PDF）
 docs/               # 迭代路线图（实验记录全在这）
 ```
 

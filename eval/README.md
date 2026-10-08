@@ -38,7 +38,7 @@ eval/
 .financial_assistant/Scripts/python.exe eval/inspect_chunks.py "eval/corpus/A股ETF建信招募书.txt" --chunk-size 400
 
 # PDF 变了重新生成语料缓存
-.financial_assistant/Scripts/python.exe eval/parse_cache.py "A股ETF建信招募书.PDF"
+.financial_assistant/Scripts/python.exe eval/parse_cache.py "data/documents/A股ETF建信招募书.PDF"
 ```
 
 ## 关键结论在哪看

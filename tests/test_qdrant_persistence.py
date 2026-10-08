@@ -9,13 +9,14 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 
 from fastmcp import Client
 from mcp.shared.exceptions import McpError
 
 # ================== 配置区（只用确认这里三行） ==================
 SERVER_SCRIPT = "./my_financial_assistant/core/mcp_services/mcp_servers/rag_server.py"
-TEST_DOC = r"D:\JAVA\MyFinancialAssistant\data\test_persistence_doc.md"
+TEST_DOC = str(Path(__file__).resolve().parent / "fixtures" / "test_persistence_doc.md")
 SEARCH_KEYWORD = "蓝色海豚条款"
 # ===============================================================
 

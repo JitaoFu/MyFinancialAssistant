@@ -22,9 +22,9 @@ async def main():
         for t in tools:
             print(f"  - {t.name}: {t.description}")
 
-        # 2. 调用搜索
-        result = await client.call_tool("get_a_stock_realtime", {"symbol": "600519"})
-        print("\n搜索结果:")
+        # 2. 调用行情查询
+        result = await client.call_tool("get_a_stock_quote", {"symbol": "600519"})
+        print("\n查询结果:")
         print(result.data)
 
 

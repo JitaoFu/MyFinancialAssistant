@@ -18,10 +18,10 @@ import sys
 import time
 
 PROSPECTUSES = [
-    "A股ETF建信招募书.PDF",
-    "大成优选混合型证券投资基金LOF招募书.PDF",
-    "大成恒生指数LOF招募书.PDF",
-    "易方达黄金主题LOF招募书.PDF",
+    "data/documents/A股ETF建信招募书.PDF",
+    "data/documents/大成优选混合型证券投资基金LOF招募书.PDF",
+    "data/documents/大成恒生指数LOF招募书.PDF",
+    "data/documents/易方达黄金主题LOF招募书.PDF",
 ]
 
 _t0 = time.time()

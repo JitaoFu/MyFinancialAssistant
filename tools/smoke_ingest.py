@@ -18,7 +18,7 @@ from my_financial_assistant.core.rag.document_process_pipeline import (
     DocumentProcessPipeline, _to_qdrant_id,
 )
 
-PDF_PATH = "大成恒生指数LOF招募书.PDF"
+PDF_PATH = "data/documents/大成恒生指数LOF招募书.PDF"
 CACHE_TXT = Path("eval/corpus/大成恒生指数LOF招募书.txt")
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")

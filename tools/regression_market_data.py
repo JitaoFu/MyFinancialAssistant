@@ -1,7 +1,5 @@
-# test_regression.py — 行情层回归测试
-
-# test_regression.py — 行情层回归测试
-# 跑法: python test_regression.py
+# regression_market_data.py — 行情层手动回归脚本（非 pytest，直接函数调用）
+# 跑法: python tools/regression_market_data.py（需要联网，腾讯/新浪行情接口）
 from my_financial_assistant.core.mcp_services.mcp_servers.financial_market_data_server import(
     get_a_stock_quote, get_a_stock_history,
     get_hk_stock_quote, get_hk_stock_history,

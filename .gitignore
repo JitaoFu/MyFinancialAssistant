@@ -49,3 +49,20 @@ demo/.chainlit/translations/
 resume/
 # 临时提取的日志/答案存档
 logs_*.txt
+
+# ── 本地个人文件与调试产物（不进公开仓库） ──
+# 个人读物/政策资料（非项目资产）
+Agent_Skills_*.pdf
+十五五规划.pdf
+工业和信息化部*.txt
+新建*.txt
+# 早期草图与调试预览
+架构图.png
+调整图片背景颜色.png
+gold_preview.txt
+# 评测题草稿（最终版在 eval/questions/*.json）
+eval/questions/raw/*.txt
+# 性能评测运行产物
+tests/performance/results/
+# 本地隧道工具
+tools/cloudflared/

@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 from dataclasses import dataclass, fields, asdict
-from .CharacterBuilder import Character, CharacterBuilder
+from .character_builder import Character, CharacterBuilder
 from fastmcp import Client
 from my_financial_assistant.memory.token_budget_memory import TokenBudgetMemoryManager
 #from .message import Message
