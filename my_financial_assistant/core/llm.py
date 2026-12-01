@@ -1,15 +1,16 @@
 # my_financial_assistant/core/llm.py
 import os
-import time
+import logging
 from dataclasses import dataclass
 
-from openai import OpenAI
+from openai import OpenAI, AsyncOpenAI
 from dotenv import load_dotenv
 
-from typing import Iterator
 # 加载环境变量,一次性操作所以放在这里
 # 开发环境加载环境变量
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,14 @@ class LLMCore:
 
         self.config = self._parse_api_and_url()
 
+        # 同步客户端：离线脚本 / 评测裁判等非事件循环场景使用
         self.client = OpenAI(
+            api_key=self.config.api_key,
+            base_url=self.config.base_url,
+        )
+        # 异步客户端：agent 运行时专用。
+        # 流式生成期间协程让出事件循环，不阻塞同进程的其他会话与心跳
+        self.async_client = AsyncOpenAI(
             api_key=self.config.api_key,
             base_url=self.config.base_url,
         )
@@ -37,28 +45,30 @@ class LLMCore:
 
     def chat_all_in_once(self, messages: list[dict[str, str]], **chat_config) -> str:
         """
-        统一调用入口。
+        统一调用入口（同步版，供离线脚本 / 评测裁判使用；事件循环内请用 think）。
         messages: [{"role": "user", "content": "..."}]
         tools:    OpenAI function calling 格式的工具列表（可选）
         返回:     message 对象，上层取 .content 或 .tool_calls
+        异常:     直接抛给调用方处理（不再吞掉返回 None；评测裁判自带兜底分支）
         """
-        print(f"🧠 正在调用 {self.config.model_id} 模型...")
+        logger.info(f"🧠 正在调用 {self.config.model_id} 模型...")
 
-        try:
-            resp = self.client.chat.completions.create(
-                model=self.config.model_id,
-                messages=messages,
-                **{k: v for k, v in chat_config.items()}
-            )
-            return resp.choices[0].message
-        except Exception as e:
-            print(f"LLM 调用失败: {e}")
+        resp = self.client.chat.completions.create(
+            model=self.config.model_id,
+            messages=messages,
+            **{k: v for k, v in chat_config.items()}
+        )
+        return resp.choices[0].message
 
 
 
-    def think(self, messages: list[dict], *, tools: list[dict] | None = None, **chat_config):
+    async def think(self, messages: list[dict], *, tools: list[dict] | None = None, **chat_config):
         """
-        通用流式LLM调用。无论是否使用工具，接口完全一致。
+        通用流式LLM调用（异步生成器）。无论是否使用工具，接口完全一致。
+
+        异步的原因：同步生成器在事件循环里消费时，整个流式期间都会阻塞
+        asyncio 事件循环（其他会话、WebSocket 心跳全部冻结）；
+        换成 AsyncOpenAI 后，等待网络 chunk 时协程挂起、事件循环可服务其他任务。
 
         Yields:
             {"type": "content", "data": str}          → 文本增量
@@ -78,7 +88,7 @@ class LLMCore:
             kwargs["tools"] = tools
 
         try:
-            response = self.client.chat.completions.create(**kwargs)
+            response = await self.async_client.chat.completions.create(**kwargs)
         except Exception as e:
             # ✅ 异常不再吞掉，yield 出去让调用方决定怎么处理
             yield {"type": "error", "message": str(e)}
@@ -88,7 +98,7 @@ class LLMCore:
         tool_calls_map: dict[int, dict] = {}
         finish_reason = "stop"
 
-        for chunk in response:
+        async for chunk in response:
             if not chunk.choices:
                 continue
 

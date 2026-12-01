@@ -29,7 +29,7 @@ class StubLLM:
     def __init__(self):
         self.calls = 0
 
-    def think(self, history, tools=None, **kwargs):
+    async def think(self, history, tools=None, **kwargs):
         self.calls += 1
         if self.calls == 1:
             yield {"type": "finish", "content": "我去查一下", "tool_calls": [

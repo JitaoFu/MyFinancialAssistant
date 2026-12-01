@@ -3,8 +3,10 @@ from .character_builder import Character
 from .primitive_agent import PrimitiveAgent
 from typing import Union
 from fastmcp import Client
-import json, asyncio
+import json, asyncio, logging
 from tenacity import retry, stop_after_attempt, wait_exponential
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SYSTEM_PROMPT = """你是一位专业的金融助手，兼具耐心的导师和严谨的分析师两种角色。
 
@@ -87,7 +89,7 @@ class SimpleReActAgent(PrimitiveAgent):
 
 
 
-        print(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
+        logger.info(f"🧠 正在调用 {self.llm.config.model_id} 模型...")
 
     TOOL_TIMEOUT = 30  # 单次工具调用超时（秒）
 
@@ -101,29 +103,29 @@ class SimpleReActAgent(PrimitiveAgent):
 
     async def run(self, input_text: str) -> str:
         """ReAct 主循环（streaming）"""
-        print("Agent 开始执行。。。🙌")
+        logger.info("Agent 开始执行。。。🙌")
         tools = await self._get_tools()
         self._history.append({"role": "user", "content": input_text})
         self._trim_history()
 
         for iteration in range(self.max_iteration):
-            print(f"\n--- 第 {iteration + 1} 轮推理 ---")
+            logger.info(f"--- 第 {iteration + 1} 轮推理 ---")
             await self._emit({"type": "round_start", "n": iteration + 1})
 
             tool_calls = None
             full_content = None
 
-            # 消费 think 的事件流
-            for event in self.llm.think(self.get_history(), tools=tools, **self.character.to_api_params()):
+            # 消费 think 的异步事件流（流式期间让出事件循环，不阻塞其他协程）
+            async for event in self.llm.think(self.get_history(), tools=tools, **self.character.to_api_params()):
                 if event["type"] == "content":
-                    print(event["data"], end="", flush=True)   # 实时打印文本
+                    print(event["data"], end="", flush=True)   # 控制台实时回显（demo UX，非日志）
                     await self._emit({"type": "token", "data": event["data"]})
                 elif event["type"] == "finish":
                     tool_calls = event["tool_calls"]
                     full_content = event["content"]
                 elif event["type"] == "error":
                     err_msg = f"[模型调用失败] {event['message']}"
-                    print(err_msg)
+                    logger.error(err_msg)
                     return err_msg
 
     # 构造 assistant 消息，追加到历史
@@ -139,7 +141,7 @@ class SimpleReActAgent(PrimitiveAgent):
 
             tool_tasks = []
             for tc in tool_calls:
-                print(f"\n🔧 调用工具: {tc['function']['name']}({tc['function']['arguments']})")
+                logger.info(f"🔧 调用工具: {tc['function']['name']}({tc['function']['arguments']})")
                 await self._emit({"type": "tool_call", "name": tc["function"]["name"],
                                   "args": tc["function"]["arguments"]})
                 try:
@@ -182,7 +184,7 @@ class SimpleReActAgent(PrimitiveAgent):
                             "content": content,
                         })
                         pending_ids.discard(tc["id"])
-                        print(f"📦 工具返回: {content[:200]}")
+                        logger.debug(f"📦 工具返回: {content[:200]}")
                         await self._emit({"type": "tool_result",
                                           "name": tc["function"]["name"],
                                           "content": content})
@@ -261,7 +263,7 @@ class SimpleReActAgent(PrimitiveAgent):
 
     async def _summarize_on_budget_exhausted(self) -> str:
         """迭代用尽后，基于已收集的工具结果做最终总结，而不是宣告失败。"""
-        print("\n⚠️ 达到最大迭代次数，基于已收集信息生成总结...")
+        logger.warning("⚠️ 达到最大迭代次数，基于已收集信息生成总结...")
         summary_prompt = (
             "你的工具调用迭代次数已用尽，无法再调用工具。"
             "请根据对话中已获取的全部工具返回结果，直接回答用户的最新问题："
@@ -270,9 +272,9 @@ class SimpleReActAgent(PrimitiveAgent):
         # 不传 tools → 模型物理上无法再调用工具
         messages = self.get_history() + [{"role": "user", "content": summary_prompt}]
         final = None
-        for event in self.llm.think(messages, **self.character.to_api_params()):
+        async for event in self.llm.think(messages, **self.character.to_api_params()):
             if event["type"] == "content":
-                print(event["data"], end="", flush=True)
+                print(event["data"], end="", flush=True)   # 控制台实时回显（demo UX，非日志）
             elif event["type"] == "finish":
                 final = event["content"]
             elif event["type"] == "error":
@@ -296,4 +298,4 @@ class SimpleReActAgent(PrimitiveAgent):
         # 防御：tool_calls/tool 配对校验每次必跑。
         # trim_history 内部只在"触发裁剪"时才校验，预算内不触发；
         # 但孤儿 tool_calls 可能由中断产生（见 run() 的 finally 兜底），与预算无关
-        self._history = self.memory_manager._ensure_tool_pairing(self._history)
+        self._history = self.memory_manager.ensure_tool_pairing(self._history)
