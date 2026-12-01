@@ -58,10 +58,10 @@ def normalize(s: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s))
 
 
-def load_questions() -> list:
-    files = sorted(EVAL_DIR.glob("eval_*.json"))
+def load_questions(pattern: str = "eval_*.json") -> list:
+    files = sorted(EVAL_DIR.glob(pattern))
     if not files:
-        raise SystemExit(f"❌ {EVAL_DIR} 下没有 eval_*.json，先跑 eval/build_eval_set.py")
+        raise SystemExit(f"❌ {EVAL_DIR} 下没有 {pattern}，先跑 eval/build_eval_set.py")
     questions = []
     for f in files:
         questions.extend(json.loads(f.read_text(encoding="utf-8")))
@@ -69,7 +69,7 @@ def load_questions() -> list:
 
 
 def build_index(questions: list, chunk_size: int, chunk_overlap: int,
-                min_chunk_size: int):
+                min_chunk_size: int, full_corpus: bool = False):
     """切分全部语料并写入内存向量库。
 
     返回 (vector_store, embedding, 块统计, config, doc_chunks)。
@@ -94,7 +94,12 @@ def build_index(questions: list, chunk_size: int, chunk_overlap: int,
     config.vector_dim = embedding.dim
     store = get_vector_store(config)
 
-    doc_ids = sorted({q["doc_id"] for q in questions})
+    # 默认只索引题目涉及的文档（历史可比口径）；
+    # --full-corpus 时索引 corpus/ 下全部文档（holdout 口径：跨库干扰与生产一致）
+    if full_corpus:
+        doc_ids = sorted(p.stem for p in CACHE_DIR.glob("*.txt"))
+    else:
+        doc_ids = sorted({q["doc_id"] for q in questions})
     stats, doc_chunks = {}, {}
     for doc_id in doc_ids:
         p = CACHE_DIR / f"{doc_id}.txt"
@@ -339,6 +344,11 @@ def main():
                     help="reranker 输入截断长度（默认 256=评测提速口径；"
                          "512=生产口径，GPU 下建议对齐）")
     ap.add_argument("--no-save", action="store_true", help="不落盘报告")
+    ap.add_argument("--glob", default="eval_*.json",
+                    help="题库文件模式（支持子目录，如 'holdout/eval_*.json' 跑 holdout 卷）")
+    ap.add_argument("--full-corpus", action="store_true",
+                    help="索引 eval/corpus/ 下全部文档（holdout 口径：跨库干扰与生产一致）；"
+                         "默认只索引题目涉及的文档（历史可比口径）")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.WARNING,
@@ -350,12 +360,13 @@ def main():
         args.chunk_size = RAGConfig().chunk_size   # 与生产口径同源
     tag = args.tag or f"{args.mode}_cs{args.chunk_size}"
 
-    questions = load_questions()
+    questions = load_questions(args.glob)
     print(f"📚 题库加载: {len(questions)} 题  模式: {args.mode}", flush=True)
 
     t0 = datetime.now()
     store, embedding, chunk_stats, config, doc_chunks = build_index(
-        questions, args.chunk_size, args.chunk_overlap, args.min_chunk_size)
+        questions, args.chunk_size, args.chunk_overlap, args.min_chunk_size,
+        full_corpus=args.full_corpus)
     print(f"🗄️ 向量库入库完成: {sum(chunk_stats.values())} 块 "
           f"(耗时 {(datetime.now()-t0).seconds}s)", flush=True)
 
