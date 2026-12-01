@@ -221,7 +221,7 @@ class TokenBudgetMemoryManager:
         trimmed_rest = [m for turn in selected for m in turn]
 
         # ── 5. 防御性校验：tool 配对 ──
-        trimmed_rest = self._ensure_tool_pairing(trimmed_rest)
+        trimmed_rest = self.ensure_tool_pairing(trimmed_rest)
 
         # ── 6. 重建 ──
         result = ([system_msg] + trimmed_rest) if system_msg else trimmed_rest
@@ -237,7 +237,7 @@ class TokenBudgetMemoryManager:
     # ══════════════════════════════════════════════
 
     @staticmethod
-    def _ensure_tool_pairing(
+    def ensure_tool_pairing(
             messages: List[dict[str, Any]],
     ) -> List[dict[str, Any]]:
         """
